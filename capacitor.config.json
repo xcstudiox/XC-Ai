@@ -1,0 +1,14 @@
+{
+  "appId": "com.xc.assistant",
+  "appName": "XC",
+  "webDir": "www",
+  "plugins": {
+    "SystemBars": {
+      "hidden": true,
+      "initialViewportFitValueHint": "cover"
+    }
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

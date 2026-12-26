@@ -1,0 +1,17 @@
+#xc-notes {
+  width:min(92vw,36rem);max-height:90dvh;overflow:auto;
+  color:#e5f9ff;background:linear-gradient(155deg,#0a293d,#041421);
+  padding:clamp(16px,4vw,30px);border:1px solid #4faaca;border-radius:16px;
+  box-shadow:0 18px 64px #0008;
+}
+#xc-notes::backdrop {background:#010911d9;backdrop-filter:blur(8px)}
+.notes-head {display:flex;align-items:center;justify-content:space-between}
+.notes-head h2 {margin:0;font-size:1.6rem}
+#dismiss-notes {font:normal 1.8rem/1 var(--sans);width:44px;height:44px;border:0;background:none;color:#ccefff;cursor:pointer}
+#note-body {
+  display:block;width:100%;height:clamp(100px,32dvh,24rem);resize:vertical;
+  margin-top:1rem;font:1.2rem/1.5 var(--sans);color:#ebfaff;
+  background:#02101a;border:1px solid #326883;border-radius:10px;padding:14px;
+}
+#note-status {min-height:2.8em;margin-bottom:1rem}
+#save-note {width:100%}

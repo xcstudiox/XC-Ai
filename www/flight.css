@@ -1,0 +1,53 @@
+.mix-panel{margin-top:1em;border:1px solid #86eaff38;border-radius:12px;padding:.85em;color:#d9f1ff;background:#061b29}
+.mix-panel summary{cursor:pointer;font-weight:650;letter-spacing:.02em}
+.mix-panel label{display:flex;align-items:center;gap:.7em;margin-top:1em;font-size:.94em;flex-wrap:wrap}
+.mix-panel input{accent-color:#39dbff}
+.mix-panel input[type=range]{margin-left:auto;min-width:68px;flex:1;max-width:55%}
+.mix-panel input[type=checkbox]{width:20px;height:20px}
+.mix-panel output{width:3em;text-align:right;font-variant-numeric:tabular-nums}
+#flight{position:fixed;inset:0;isolation:isolate;z-index:5000;overflow:hidden;background:linear-gradient(#051529,#144662);font:500 clamp(16px,1.35vw,21px)/1.45 'Segoe UI',sans-serif;color:#e8f9ff;touch-action:none;user-select:none;--m:clamp(16px,3vw,50px)}
+#flight[hidden],#flight [hidden]{display:none}
+#flight>canvas{position:absolute;inset:0;z-index:-2}
+#flight:before{position:absolute;content:"";inset:0;z-index:-1;background:linear-gradient(180deg,#000d20c9 0,transparent 18%,transparent 76%,#00091bdb),radial-gradient(ellipse at center,transparent 46%,#00102355)}
+#flight:not(.airborne):after{position:absolute;content:"";inset:0;z-index:-1;background:linear-gradient(90deg,#010d20e8,#04142c81 37%,transparent 65%)}
+#flight button{font:inherit;color:inherit;letter-spacing:.05em;font-weight:600;border:1px solid #a2eeffa1;padding:.57em 1em;border-radius:4px;background:#01132884;backdrop-filter:blur(12px);cursor:pointer}
+#flight button:disabled{opacity:.5;cursor:wait}
+#flight button:hover,#flight button:active{color:#001730;background:#eaffff}
+.telemetry,.flight-readout{position:absolute;left:var(--m);right:var(--m);display:flex;align-items:center;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums;text-shadow:0 1px 7px #000}
+.telemetry{top:calc(var(--m) + env(safe-area-inset-top,0px))}
+.telemetry i,#flight-intro p{color:#63eaff}
+.telemetry strong{letter-spacing:.18em}
+.flight-readout{bottom:var(--m);font-weight:700;letter-spacing:.1em}
+#flight-intro{position:absolute;left:6%;top:48%;transform:translateY(-50%);max-width:38%;text-shadow:0 2px 8px #00102b}
+#flight-intro h1{font-size:clamp(36px,5.5vw,90px);line-height:.98;letter-spacing:-.055em;font-weight:600;margin:.3em 0}
+#flight-intro p{letter-spacing:.2em;font-size:.85em}
+#flight-info{white-space:pre-line;line-height:1.6}
+#flight #launch{background:#a9f6ff;color:#03283d;margin-top:1.45em;min-width:9em;border:0}
+#flight #launch:hover{background:white}
+#flight-target{position:absolute;top:15%;left:50%;transform:translateX(-50%);background:#03182fb5;padding:.3em .85em;border-bottom:2px solid #6eeaff;border-radius:3px;font-size:1em;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.flight-pad{display:none}
+@media (pointer:coarse),(max-width:760px){
+  #flight.airborne .flight-pad{display:flex;position:absolute;bottom:calc(77px + env(safe-area-inset-bottom,0px));left:14px;right:14px;align-items:flex-end;justify-content:space-between}
+  .flight-pad>div{display:grid;grid-template-columns:repeat(3,clamp(42px,11vw,62px));gap:4px}
+  .flight-pad>div+div{grid-template-columns:repeat(2,clamp(52px,14vw,78px))}
+  #flight .flight-pad button{padding:0;height:clamp(43px,11vw,60px);touch-action:none;font-size:.88em}
+  .flight-pad button:first-child{grid-column:2;grid-row:1}
+  .flight-pad button:nth-child(2){grid-row:2}
+  .flight-pad button:nth-child(3){grid-column:2;grid-row:2}
+  .flight-pad button:nth-child(4){grid-column:3;grid-row:2}
+}
+@media (max-aspect-ratio:4/5){
+  #flight:not(.airborne):after{background:linear-gradient(transparent 30%,#031225f2 75%)}
+  #flight-intro{top:auto;bottom:7%;max-width:88%;transform:none}
+  #flight-intro h1{font-size:2.3em}
+  #flight #launch{margin-top:.8em}
+  .telemetry strong{font-size:.85em;letter-spacing:.07em}
+  .telemetry button{padding:.45em}
+  .telemetry #gates{font-size:.85em}
+}
+@media (max-height:480px){
+  #flight-intro{font-size:14px;max-width:53%;top:57%}
+  #flight-intro p{display:none}
+  #flight-target{top:8%}
+  .flight-readout{font-size:14px}
+}

@@ -1,0 +1,17 @@
+{
+  "name": "XC AI Assistant",
+  "short_name": "XC",
+  "description": "Your personal voice assistant",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071018",
+  "theme_color": "#071018",
+  "icons": [
+    {
+      "src": "./assets/xc-3d.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

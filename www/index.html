@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' blob: https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com; media-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta name="theme-color" content="#020b13">
+    <meta name="description" content="XC, your personal voice assistant.">
+    <title>XC — Your AI assistant</title>
+    <link rel="icon" href="./assets/xc-3d.png" type="image/png">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./hud.css">
+    <link rel="stylesheet" href="./panels.css">
+    <link rel="stylesheet" href="./notes.css">
+    <link rel="stylesheet" href="./flight.css">
+    <script src="./memory.js" defer></script>
+    <script src="./providers.js" defer></script>
+    <script src="./turns.js" defer></script>
+    <script src="./voice.js" defer></script>
+    <script src="./neural.js" defer></script>
+    <script src="./recordings.js" defer></script>
+    <script src="./commands.js" defer></script>
+    <script src="./device.js" defer></script>
+    <script src="./notes.js" defer></script>
+    <script src="./reactor.js" defer></script>
+    <script src="./hud.js" defer></script>
+    <script src="./app.js" defer></script>
+  </head>
+  <body data-screen="voice">
+    <div id="startup-screen" class="startup-screen" role="status" aria-label="Starting XC">
+      <div class="startup-content">
+        <div class="startup-emblem" aria-hidden="true">
+          <span class="startup-orbit"></span>
+          <img src="./assets/xc-mark.svg" alt="" width="92" height="92">
+        </div>
+        <div class="startup-name">XC</div>
+        <div class="startup-label">VOICE ASSISTANT</div>
+        <div class="startup-progress" aria-hidden="true"><span></span></div>
+      </div>
+    </div>
+    <div class="app-shell" inert>
+      <aside class="sidebar" aria-label="Main navigation">
+        <a class="brand" href="#assistant" data-go-assistant aria-label="XC assistant home">
+          <span class="brand-mark"><img src="./assets/xc-3d.png" alt="" width="32" height="32"></span>
+          <span class="brand-word">XC</span>
+        </a>
+
+        <div class="nav-caption">WORKSPACE</div>
+        <nav class="primary-nav">
+          <button class="nav-item active" type="button" data-nav="assistant" aria-current="page">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a6.5 6.5 0 0 0-6.5 6.5v2.1a3.1 3.1 0 0 0 3.1 3.1H10V9.5H8.6a3.9 3.9 0 0 1 6.8 0H14v5.7h1.4a3.1 3.1 0 0 0 3.1-3.1V10A6.5 6.5 0 0 0 12 3.5Z"/><path d="M10 15.2v1.1a2.1 2.1 0 0 0 4.2 0v-1.1"/></svg>
+            <span>Assistant</span><span class="nav-shortcut">Ctrl + 1</span>
+          </button>
+          <button class="nav-item" type="button" data-nav="activity">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.75A2.75 2.75 0 0 1 7.75 3h8.5A2.75 2.75 0 0 1 19 5.75v12.5A2.75 2.75 0 0 1 16.25 21h-8.5A2.75 2.75 0 0 1 5 18.25Z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg>
+            <span>Activity</span><span class="nav-shortcut">Ctrl + 2</span>
+          </button>
+          <button class="nav-item" type="button" data-nav="settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 0 0 0-6.5Z"/><path d="m19.2 13.6 1.1.9-1.4 2.5-1.4-.5a7.4 7.4 0 0 1-1.5.9l-.2 1.5h-2.9l-.3-1.5a7.4 7.4 0 0 1-1.5-.9l-1.4.5-1.4-2.5 1.1-.9a6.7 6.7 0 0 1 0-1.8l-1.1-.9 1.4-2.5 1.4.5a7.4 7.4 0 0 1 1.5-.9l.3-1.5h2.9l.2 1.5a7.4 7.4 0 0 1 1.5.9l1.4-.5 1.4 2.5-1.1.9a6.7 6.7 0 0 1 0 1.8Z" transform="translate(-1.5 -1.2)"/></svg>
+            <span>Settings</span><span class="nav-shortcut">Ctrl + ,</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-bottom">
+          <div class="connection-card">
+            <span class="connection-icon"><span class="status-dot" id="service-dot"></span></span>
+            <div><strong id="service-state">Checking service</strong><small id="service-caption">Checking connection…</small></div>
+            <button class="more-button" type="button" data-go-settings aria-label="Open service settings">···</button>
+          </div>
+          <div class="account-chip"><span class="avatar" id="user-avatar">B</span><span><strong id="account-name">Boss</strong><small>Personal assistant</small></span><span class="account-chevron">⌄</span></div>
+        </div>
+      </aside>
+
+      <main class="main-area">
+        <header class="topbar">
+          <div class="breadcrumb"><span>WORKSPACE</span><b>/</b><strong id="breadcrumb-title">Assistant</strong></div>
+          <div class="topbar-actions">
+            <div class="local-time"><span class="time-pulse"></span><span id="top-clock">--:--</span><span class="time-zone">LOCAL TIME</span></div>
+            <span class="topbar-divider"></span>
+            <button class="icon-button" id="fullscreen-button" type="button" aria-label="Toggle full screen" title="Toggle full screen">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4M16 4h4v4M20 16v4h-4M4 16v4h4"/></svg>
+            </button>
+            <button class="exit-button" id="exit-button" type="button" aria-label="Exit XC" title="Exit XC"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19H10M14 8l4 4-4 4M18 12H9"/></svg><span>Exit</span></button>
+          </div>
+        </header>
+
+        <div class="content-scroll">
+          <section class="view assistant-view" data-view="assistant">
+            <div class="welcome-row">
+              <div>
+                <div class="eyebrow"><span class="eyebrow-line"></span> YOUR PERSONAL ASSISTANT</div>
+                <h1 id="welcome-title">Good evening, boss<span class="title-dot">.</span></h1>
+                <p class="welcome-copy">Speak naturally or type your question.</p>
+              </div>
+              <button class="outline-button" type="button" id="setup-link" data-go-settings hidden>Connect a provider <span>↗</span></button><div class="date-pill"><span class="date-icon">◷</span><span id="full-date">Today</span></div>
+            </div>
+
+            <div class="assistant-layout">
+              <section class="voice-card" aria-label="XC voice assistant">
+                <canvas class="visor" aria-hidden="true"></canvas>
+                <div class="voice-card-top">
+                  <div class="hud-brand">
+                    <svg viewBox="0 0 105 36" role="img" aria-label="XC">
+                      <path fill="currentColor" d="M2 2h13l13 11L41 2h13L34.5 18 54 34H41L28 23 15 34H2l19.5-16Zm99 0-7 7H70q-4 0-4 4v10q0 4 4 4h24l7 7H67q-10 0-10-10V12Q57 2 67 2Z"/>
+                    </svg>
+                    <span>Voice assistant</span>
+                  </div>
+                  <time id="hud-time" aria-label="Local time"></time>
+                </div>
+                <div class="orb-stage" id="orb-stage" data-mode="idle">
+                  <div class="orb-dial" aria-hidden="true">
+                    <canvas class="ring-one"></canvas>
+                    <div class="rotor-window">
+                      <canvas class="rotor"></canvas>
+                      <canvas class="iris"></canvas>
+                      <canvas class="scanner"></canvas>
+                      <canvas class="collector"></canvas>
+                    </div>
+                    <canvas class="plasma"></canvas>
+                    <div class="trace trace-in">
+                      <span><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/></svg>Input</span>
+                      <canvas id="input-trace"></canvas>
+                    </div>
+                    <div class="trace trace-out">
+                      <span><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>Output</span>
+                      <canvas id="output-trace"></canvas>
+                    </div>
+                  </div>
+                  <div class="orb-caption">
+                    <div class="hud-status"><b id="voice-status" aria-live="polite">STANDING BY</b></div>
+                    <span id="orb-caption-text">Ready when you are</span>
+                  </div>
+                </div>
+                <div class="voice-controls" role="group" aria-label="Voice session controls">
+                  <button class="session-button" type="button" id="chat-toggle" aria-expanded="false" aria-label="Open chat" title="Open chat">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5H6A3.5 3.5 0 0 1 2.5 15V7A3.5 3.5 0 0 1 6 3.5h12A3.5 3.5 0 0 1 21.5 7v8a3.5 3.5 0 0 1-3.5 3.5h-6L7 22Z"/><path d="M7 9h10m-10 4h6"/></svg>
+                  </button>
+                  <button class="session-button" type="button" data-nav="activity" aria-label="Recent activity" title="Recent activity">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3.5 10a9 9 0 1 1 .5 6M12 7v5l3 2"/></svg>
+                  </button>
+                  <button class="mic-button" id="mic-button" type="button" aria-label="Pause automatic listening" aria-describedby="mic-hint" aria-pressed="true" title="Pause automatic listening">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.8" y="2.2" width="6.4" height="12.6" rx="3.2"/><path d="M5.4 11.3v.5a6.6 6.6 0 0 0 13.2 0v-.5M12 18.5v3.2m-3.5 0h7"/><path class="mic-slash" d="M3 3 21 21"/></svg>
+                  </button>
+                  <button class="session-button" type="button" id="clock-toggle" aria-expanded="false" aria-label="Open clock" title="Open clock">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.4V12l4.1 2.5"/></svg>
+                  </button>
+                  <button type="button" class="session-button flight-open" aria-label="Open flight game" title="Flight game">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17 8 9 12 2l4 7 5 8-5.6-2.4L12 18l-3.4-3.4Z M12 8v5m-4 5-1 2m5 1v1m4-4 1 2"/></svg>
+                  </button>
+                  <button class="session-button" type="button" data-go-settings aria-label="Open settings" title="Open settings">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-.6 2.1-1.8 1-2.1-.6-2 3.5 1.6 1.5v2.1L2.5 14l2 3.5 2.1-.6 1.8 1L9 20h4l.6-2.1 1.8-1 2.1.6 2-3.5-1.6-1.4v-2.1L19.5 9l-2-3.5-2.1.6-1.8-1L13 3Z" transform="translate(1 1)"/><circle cx="12" cy="12" r="3"/></svg>
+                  </button>
+                  <span class="mic-hint" id="mic-hint">AUTO LISTEN ON</span>
+                </div>
+              </section>
+
+              <section class="conversation-card" aria-label="Conversation with XC">
+                <div class="conversation-heading"><div><span class="section-kicker">CONVERSATION</span><h2>Talk to XC</h2></div><button class="clear-button" id="clear-button" type="button" title="Clear all history and memory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-.7 13H6.7L6 7m3.5 3v6m5-6v6"/></svg><span>Clear</span></button></div>
+                <div class="messages" id="messages" aria-live="polite" aria-relevant="additions text"></div>
+                <form class="composer" id="composer">
+                  <label class="sr-only" for="message-input">Message XC</label>
+                  <input id="message-input" name="message" autocomplete="off" maxlength="4000" placeholder="Ask me anything…" required>
+                  <span class="composer-shortcut">ENTER ↵</span>
+                  <button class="send-button" type="submit" aria-label="Send message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 16-7-6.8 16-2.7-6.5L4 11Z"/><path d="m10.5 13.5 4-4"/></svg></button>
+                </form>
+                <div class="conversation-foot"><span><span class="foot-spark">✳</span> Check important answers.</span><span id="message-count">0 MESSAGES</span></div>
+              </section>
+            </div>
+
+            <div class="quick-prompts"><span class="quick-label">TRY ASKING</span><button type="button" data-prompt="What can you help me with?">What can you help with? <span>↗</span></button><button type="button" data-prompt="Tell me the current time and date.">What time is it? <span>↗</span></button><button type="button" data-prompt="Give me a quick interesting fact for today.">Surprise me <span>↗</span></button></div>
+          </section>
+
+          <section class="view activity-view hidden" data-view="activity">
+            <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR RECENT CHATS</div><h1>Activity<span class="title-dot">.</span></h1><p class="welcome-copy">Your conversation is kept on this device.</p></div><button class="outline-button" type="button" data-go-assistant>Back to assistant <span>↗</span></button></div>
+            <div class="activity-panel"><div class="conversation-heading"><div><span class="section-kicker">TODAY</span><h2>Recent conversation</h2></div><span class="activity-count" id="activity-count">0 messages</span></div><div id="activity-list" class="activity-list"></div></div>
+          </section>
+
+          <section class="view settings-view hidden" data-view="settings">
+            <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> MAKE XC YOURS</div><h1>Settings<span class="title-dot">.</span></h1><p class="welcome-copy">Manage your AI provider, voice and text size.</p></div><button class="outline-button" type="button" data-go-assistant>Back to assistant <span>↗</span></button></div>
+            <form id="settings-form" class="settings-grid">
+              <section class="settings-card service-settings">
+                <div class="settings-card-heading">
+                  <div class="settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="M12 11 20 3m-4 4 3 3m-1-5 3 3"/></svg></div>
+                  <div><span class="section-kicker">AI CONNECTION</span><h2>Connect a provider</h2></div>
+                </div>
+                <label class="field-label" for="ai-provider">AI provider</label>
+                <select class="settings-input" id="ai-provider" name="provider">
+                  <option value="gemini">Google Gemini</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="anthropic">Claude (Anthropic)</option>
+                </select>
+                <label class="field-label" id="api-key-label" for="gemini-key">GEMINI_API_KEY</label>
+                <input class="settings-input" id="gemini-key" name="GEMINI_API_KEY" type="password" maxlength="560"
+                  autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste your API key" aria-describedby="api-key-help">
+                <p class="field-help" id="api-key-help">Paste the key from your provider. XC checks it with a short test request.</p>
+                <div class="key-actions">
+                  <button id="test-key" class="save-button" type="button">Test &amp; use key</button>
+                  <button id="remove-key" class="clear-button" type="button" hidden>Remove key</button>
+                </div>
+                <div class="service-note" role="status"><span class="status-dot" id="settings-service-dot"></span><span id="settings-service-copy">Checking connection…</span></div>
+              </section>
+              <section class="settings-card"><div class="settings-card-heading"><div class="settings-icon">✳</div><div><span class="section-kicker">PERSONALIZATION</span><h2>How should XC greet you?</h2></div></div><label class="field-label" for="call-name">Name or title</label><input class="settings-input" id="call-name" name="callName" maxlength="32" value="boss" placeholder="boss"><p class="field-help">Used in XC’s opening greeting and replies.</p>
+                <label class="field-label size-label" for="text-size">Text size</label>
+                <select class="settings-input" id="text-size"><option value="large">Large</option><option value="xl">Extra large</option></select>
+                <label class="field-label size-label" for="hud-motion">HUD motion</label>
+                <select class="settings-input" id="hud-motion">
+                  <option value="system">Follow device</option>
+                  <option value="full">Full motion</option>
+                  <option value="reduced">Reduced motion</option>
+                </select>
+                <label class="field-label size-label" for="reactor-sound">Reactor sound</label>
+                <select class="settings-input" id="reactor-sound">
+                  <option value="quiet">Quiet</option>
+                  <option value="normal">Standard</option>
+                  <option value="off">Off</option>
+                </select>
+                <details class="mix-panel"><summary>Sound mixer</summary>
+                  <label><input id="mix-mute" type="checkbox">Mute all audio</label>
+                  <label>Master<input type="range" min="0" max="100" data-mix="master"><output></output></label>
+                  <label>ARC reactor<input type="range" min="0" max="100" data-mix="arc"><output></output></label>
+                  <label>Ambience<input type="range" min="0" max="100" data-mix="air"><output></output></label>
+                  <label>Interface<input type="range" min="0" max="100" data-mix="ui"><output></output></label>
+                  <label>Notifications<input type="range" min="0" max="100" data-mix="notify"><output></output></label>
+                  <label>XC voice<input type="range" min="0" max="100" data-mix="voice"><output></output></label>
+                </details>
+                <label class="field-label size-label" for="device-enabled">Device controls</label>
+                <select class="settings-input" id="device-enabled">
+                  <option value="on">Voice and typed commands</option>
+                  <option value="off">Off</option>
+                </select>
+                <p class="field-help" id="device-help">Try “Go to Settings”, “Open Calculator” or “Open Notes and type buy milk”. Use “Open XC settings” to come back here. Use the installed app for device commands.</p>
+                <p class="field-help">Anyone near the microphone can make requests while XC is listening. Voice requests may be transcribed by your selected AI provider.</p>
+              </section>
+              <section class="settings-card">
+                <div class="settings-card-heading"><div class="settings-icon settings-icon-sound">⌁</div><div><span class="section-kicker">VOICE</span><h2>Choose a speaking voice</h2></div></div>
+                <div id="input-settings" hidden>
+                  <label class="field-label" for="input-choice">Microphone</label>
+                  <select class="settings-input" id="input-choice"><option value="">System default</option></select>
+                  <p class="field-help">Return to the assistant and speak. The bars beside the microphone status show your input level.</p>
+                </div>
+                <label class="field-label" for="voice-choice">Voice output</label>
+                <select class="settings-input" id="voice-choice" name="voice"><option value="">Default device voice</option></select>
+                <div class="slider-row"><label class="field-label" for="voice-rate">Speaking pace</label><span id="voice-rate-value">0.92×</span></div>
+                <input class="range-input" id="voice-rate" type="range" min="0.75" max="1.15" step="0.01" value="0.92">
+                <p class="field-help" id="voice-help"></p>
+                <div id="recording-settings"></div>
+              </section>
+              <section class="settings-card about-card"><div class="settings-card-heading"><div class="settings-icon settings-icon-about">X</div><div><span class="section-kicker">ABOUT XC</span><h2>Voice and privacy</h2></div></div><p class="about-copy">With the mic on, you can interrupt XC by speaking. Opening Settings, Activity or the flight game pauses the mic.</p>
+                <label class="field-label size-label" for="memory-choice">Conversation memory</label>
+                <select class="settings-input" id="memory-choice"><option value="on">Remember across sessions</option><option value="off">This session only</option></select>
+                <p class="field-help">XC stores chats on this device and shares relevant excerpts with the same AI provider. Clear in Chat erases saved history and memory.</p><div class="about-rule"></div><div class="about-meta"><span>Version</span><strong>0.8.0</strong></div><div class="about-meta"><span>Local time</span><strong id="settings-clock">--:--</strong></div></section>
+              <div class="settings-actions"><span id="settings-saved" role="status"></span><button class="save-button" type="submit">Save preferences <span>↗</span></button></div>
+            </form>
+          </section>
+          <footer class="app-footer"><span>Press Esc to pause the microphone.</span><span class="footer-mark">XC <i>·</i></span></footer>
+        </div>
+        <nav class="mobile-nav" aria-label="Mobile navigation"><button class="active" type="button" data-nav="assistant"><svg class="mobile-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v3a3 3 0 0 0 3 3h2V9h-2a4.5 4.5 0 0 1 8 0h-2v7h2a3 3 0 0 0 3-3v-3a7 7 0 0 0-7-7Z"/></svg><span>Assistant</span></button><button type="button" data-nav="activity"><svg class="mobile-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.75A2.75 2.75 0 0 1 7.75 3h8.5A2.75 2.75 0 0 1 19 5.75v12.5A2.75 2.75 0 0 1 16.25 21h-8.5A2.75 2.75 0 0 1 5 18.25Z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg><span>Activity</span></button><button type="button" data-nav="settings"><svg class="mobile-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-.6 2.1-1.8 1-2.1-.6-2 3.5 1.6 1.5v2.1L2.5 14l2 3.5 2.1-.6 1.8 1L9 20h4l.6-2.1 1.8-1 2.1.6 2-3.5-1.6-1.4v-2.1L19.5 9l-2-3.5-2.1.6-1.8-1L13 3Z" transform="translate(1 1)"/><circle cx="12" cy="12" r="3"/></svg><span>Settings</span></button></nav>
+      </main>
+    </div>
+    <dialog id="xc-notes" aria-labelledby="notes-title">
+      <div class="notes-head"><h2 id="notes-title">XC Notes</h2><button type="button" id="dismiss-notes" aria-label="Close notes">×</button></div>
+      <label for="choose-note" class="field-label">On this device</label>
+      <select id="choose-note" class="settings-input"></select>
+      <textarea id="note-body" aria-label="Note text" maxlength="4000" placeholder="Write a note…"></textarea>
+      <p id="note-status" class="field-help" role="status"></p>
+      <button type="button" id="save-note" class="save-button">Save note</button>
+    </dialog>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <section id="flight" hidden aria-label="XC Flight" role="dialog" aria-modal="true">
+      <div class="telemetry">
+        <strong>XC <i>/</i> FLIGHT</strong><span id="gates"></span><button type="button" id="flight-exit">Exit flight</button>
+      </div>
+      <div id="flight-intro">
+        <p>XC &nbsp; / &nbsp; FLIGHT TRIAL &nbsp; 01</p>
+        <h1>Blue Meridian</h1>
+        <div id="flight-info" role="status">Loading flight suit…</div>
+        <button type="button" id="launch" disabled>Launch</button>
+      </div>
+      <div id="flight-target" hidden></div>
+      <div class="flight-readout"><span id="speed"></span><span id="flight-time"></span></div>
+      <div class="flight-pad">
+        <div><button data-key="KeyW">▲</button><button data-key="KeyA">◀</button><button data-key="KeyS">▼</button><button data-key="KeyD">▶</button></div>
+        <div><button data-key="Space">UP</button><button data-key="ShiftLeft">BOOST</button><button data-key="KeyC">DN</button></div>
+      </div>
+    </section>
+  </body>
+</html>
