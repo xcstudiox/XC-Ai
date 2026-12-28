@@ -301,7 +301,7 @@ window.XCHud = (() => {
       s.envelope.copyWithin(1,0);
       s.envelope[0]=s.energy;
     }
-    const scale=engage*(1+.35*s.focus+1.43*s.think+.26*s.focus*s.energy);
+    const scale=engage*(mode==='resting'?.46:1)*(1+.35*s.focus+1.43*s.think+.26*s.focus*s.energy);
     const [outer,,beam,reverse]=s.rings;
     const oldTurn=floor(beam.angle/360), contact=floor((beam.angle-reverse.angle)/720);
     const oldIndex=floor(outer.angle/60);
@@ -527,13 +527,13 @@ window.XCHud = (() => {
     function tick(){
       if(document.hidden || body.dataset.screen!=="voice")return;
       const now=new Date();
-      time.firstChild.data=two(now.getHours())+":"+two(now.getMinutes());
-      seconds.textContent=":"+two(now.getSeconds());
+      time.firstChild.data=(now.getHours()%12||12)+":"+two(now.getMinutes())+(now.getHours()<12?' AM':' PM');
+      seconds.textContent='';
     }
     tick();
 
     const begin=performance.now();
-    const sequence=startup?[[.58,"ignite"],[1.25,"ring"],[2.36,"charge"],[6.48,"ready"]]:[];
+    const sequence=startup?[[.58,"ignite"],[1.25,"ring"],[2.36,"charge"],[5.65,"core"],[7.76,"seal"],[9.24,"ready"]]:[];
     let spark,plasma,logo,pickupTrace=[],last=null,frame=0,rasterWidth=0;
     let live=!startup, closing=null, offset=0;
     const reduced=()=>root.dataset.motion==="reduced" || (root.dataset.motion!=="full" && motion.matches);
@@ -565,17 +565,24 @@ window.XCHud = (() => {
         const [at,name]=sequence.shift();
         if(t-at<.48)cue(name);
       }
-      const grid=ease((t-.08)/1.04), chrome=ease((t-5.88)/1.1);
+      const grid=ease((t-.08)/1.04), chrome=ease((t-8.85)/1.1);
       root.style.setProperty("--hud-panel",chrome);
       root.style.setProperty("--hud-grid",grid);
-      root.style.setProperty("--hud-case",ease((t-4.84)/1.82));
-      const gap=still?0:offset*(1-ease((t-5.1)/1.52));
+      root.style.setProperty("--hud-case",ease((t-7.6)/1.82));
+      const gap=still?0:offset*(1-ease((t-7.8)/1.52));
       dial.style.transform="translateY("+gap+"px)";
       lens.style.opacity=ease((t-2.36)/1.53);
-      const offsets=[2.08,2.8,3.42,3.8];
+      const offsets=[2.08,3.1,4.0,4.7];
       for(let i=0;i<s.rings.length;i++)s.rings[i].node.style.opacity=ease((t-offsets[i])/.8);
       if(!startup.classList.contains("instrument-boot"))startup.classList.add("instrument-boot");
-      if(t>=7){
+      const readout=startup.querySelector("#boot-readout");
+      if(readout) {
+        const label=t<2.36?"Initializing XC":t<5.65?"Charging reactor":t<7.76?"Core online":"Systems ready";
+        if(readout.firstElementChild.textContent!==label)readout.firstElementChild.textContent=label;
+        readout.style.opacity=ease((t-.7)/.8)*(1-ease((t-8.48)/.46));
+        readout.style.setProperty("--charge",clip(t/8.48));
+      }
+      if(t>=10){
         live=true;
         dial.style.removeProperty("transform");
         for(const prop of ["--hud-grid","--hud-case","--hud-panel"])root.style.removeProperty(prop);
@@ -586,22 +593,22 @@ window.XCHud = (() => {
     function draw(now,force=false){
       frame=0;
       const shutdown=body.classList.contains("xc-shutdown");
-      if(document.hidden || body.classList.contains("in-flight") || !stage.clientWidth ||
+      if(document.hidden || body.classList.contains("in-tray") || body.classList.contains("in-flight") || body.classList.contains("in-vision") || !stage.clientWidth ||
           getComputedStyle(stage).visibility==="hidden"){
         last=null;
         return;
       }
       if(shutdown && closing===null)closing=now;
       const still=reduced(),mode=stage.dataset.mode;
-      const t=live?7:max(0,(now-begin)/1000);
+      const t=live?10:max(0,(now-begin)/1000);
       const elapsed=last===null?0:max(0,now-last);
-      const threshold=live && mode==="idle" && !shutdown ? 23 : 14;
+      const threshold=live && ["idle","offline","resting"].includes(mode) && !shutdown ? 23 : 14;
       if(force || last===null || mode!==s.mode || elapsed>=threshold){
         const dt=still?0:min(.1,elapsed/1000);
         const level=still?0:clip(readLevel(mode)||0);
         const opening=still?1:ease((t-.55)/2.4);
         const visible=ease((t-3.82)/1.06);
-        const mark=ease((t-4.76)/1.19);
+        const mark=ease((t-5.65)/1.29);
         const power=shutdown?1-ease((now-closing)/940):1;
         powerUp(t,still);
         advance(s,mode,dt,level,ease((t-2.9)/1.45)*power,live && !shutdown);
@@ -646,7 +653,7 @@ window.XCHud = (() => {
     document.addEventListener("visibilitychange",()=>{tick();refresh();});
     setInterval(()=>{
       tick();
-      if(!document.hidden && !reduced() && !body.classList.contains("in-flight") &&
+      if(!document.hidden && !reduced() && !body.classList.contains("in-flight") && !body.classList.contains("in-vision") &&
           stage.clientWidth && (last===null || performance.now()-last>500))refresh();
     },1000);
   }

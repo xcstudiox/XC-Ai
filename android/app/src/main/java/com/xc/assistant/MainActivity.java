@@ -407,8 +407,10 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface public boolean saveGeminiKey(String key) {
             return ApiKeyStore.save(MainActivity.this, AiProvider.GEMINI, key);
         }
-        @JavascriptInterface public void exitApp() {
-            runOnUiThread(MainActivity.this::finish);
+        @JavascriptInterface public void hideApp() {
+            runOnUiThread(() -> {
+                if (activityStarted && !isFinishing() && !isDestroyed()) moveTaskToBack(true);
+            });
         }
         @JavascriptInterface public void startListening() {
             runOnUiThread(MainActivity.this::startRecognition);

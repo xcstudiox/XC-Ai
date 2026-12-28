@@ -105,6 +105,7 @@ window.createXCRecordings = function ({ root, load, persist, showToast }) {
     const session = capture;
     if (!session) return;
     capture = null;
+    document.dispatchEvent(new CustomEvent('xc-recording',{detail:false}));
     clearTimeout(session.timer);
     session.keep = keep;
     if (session.recorder?.state === "recording") session.recorder.stop();
@@ -116,6 +117,8 @@ window.createXCRecordings = function ({ root, load, persist, showToast }) {
   record.addEventListener("click", async () => {
     if (capture) return stopCapture(true);
     stop();
+    // Cancel any previous playback before publishing this new capture session.
+    document.dispatchEvent(new CustomEvent('xc-recording',{detail:true}));
     const session = capture = {};
     save.disabled = file.disabled = true;
     status.textContent = "Starting microphone…";
@@ -150,7 +153,7 @@ window.createXCRecordings = function ({ root, load, persist, showToast }) {
     }
   });
   file.addEventListener("change", () => { pendingClip = null; status.textContent = ""; });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { if(window.xcDesktop)stopCapture(false);else stop(); } });
 
   function updateFields() {
     get("phrase-field").hidden = kind.value === "greeting";

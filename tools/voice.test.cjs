@@ -15,6 +15,8 @@ const fixtures = {
     event:text=>({candidates:[{content:{parts:[{text}]}}]}) },
   openai: { key:"sk-proj-placeholder-test-only", host:"api.openai.com", path:"chat/completions",
     event:text=>({choices:[{delta:{content:text}}]}) },
+  grok: {key:"xai-placeholder-test-only", host:"api.grok.com",path:"responses",
+    event:delta=>({type:"response.output_text.delta",delta})},
   anthropic: { key:"sk-ant-placeholder-test-only", host:"api.anthropic.com", path:"messages",
     event:text=>({type:"content_block_delta",delta:{type:"text_delta",text}}) }
 };
@@ -24,7 +26,7 @@ const models = {models:["gemini-2.5-flash","gemini-2.5-flash-preview-tts"].map(n
 const sse = (provider,text) => "data: "+JSON.stringify(fixtures[provider].event(text))+"\r\n\r\n";
 function loadProvider(window, fetch) {
   source("providers.js", {window, fetch, AbortSignal, AbortController, DOMException,
-    ReadableStream, Response, TextEncoder, TextDecoder});
+    ReadableStream, Response, TextEncoder, TextDecoder, atob});
   return window.XCProvider;
 }
 function ask(client, options = {}) {
@@ -55,7 +57,7 @@ for (const provider of providers) {
       assert.ok(!url.includes(key) && !options.body?.includes(key));
       assert.equal(options.redirect,"error");
       const headers = new Headers(options.headers);
-      assert.equal(headers.get("authorization"),provider==="openai" ? "Bearer "+key : null);
+      assert.equal(headers.get("authorization"),["openai","grok"].includes(provider) ? "Bearer "+key : null);
       assert.equal(headers.get("x-api-key"),provider==="anthropic" ? key : null);
       assert.equal(headers.get("x-goog-api-key"),provider==="gemini" ? key : null);
     }
@@ -124,7 +126,13 @@ for (const platform of ["xcDesktop","xcAndroid"]) {
       for (const id of providers) assert.equal(payload.includes("private-"+id),id===provider);
       assert.ok(!payload.includes("local-only"));
       if (provider!=="gemini") assert.equal(call.body.stream,true);
-      if (provider!=="anthropic") {
+      if (provider==="grok") {
+        assert.equal(call.body.store,false);
+        assert.equal(call.body.reasoning.effort,"none");
+        assert.equal(call.body.input.at(-1).content,"Hello");
+        assert.ok(!call.body.modalities);
+      }
+      if (!["anthropic","grok"].includes(provider)) {
         await ask(client,{question:"",audio:"mock-input"});
         const body = calls.at(-1).body;
         if (provider==="gemini") {
@@ -270,13 +278,13 @@ test("Echo-cancelled input stays active during playback and includes the beginni
   assert.ok(0 < levels.at(-1) && levels.at(-1) < loud && loud <= 1);
   assert.equal(starts,1);
   assert.ok(input.active);
-  for(let i=0;i<15;i++)frame(0);
-  assert.equal(audio,undefined);
-  frame(0); // A very short interruption retains 320 ms of silence.
+  for(let i=0;i<14;i++)frame(0);
+  assert.ok(audio===undefined);
+  frame(0); // A very short interruption retains 300 ms of silence.
   assert.equal(audio.toString("ascii",0,4),"RIFF");
   assert.equal(audio.readUInt32LE(24),16000);
   assert.equal(audio.readUInt32LE(40),audio.length-44);
-  assert.ok(audio.readInt16LE(audio.length-21*640)>1000);
+  assert.ok(audio.readInt16LE(audio.length-20*640)>1000);
   assert.equal(levels.at(-1),0);
   frame(.08);
   assert.ok(levels.at(-1)>0);
@@ -574,4 +582,263 @@ test("A stalled provider before the first token times out and cancels the native
   await assert.rejects(first,{name:"TimeoutError"});
   assert.equal(cancelled,1);
   assert.ok(cleared);
+});
+
+test("Device speech starts on complete words before punctuation and preserves the streamed answer",async()=>{
+  const spoken=[],messages=[];
+  let finish;
+  const window={XCProvider:{ready:true,chat:({onText})=>new Promise(resolve=>{
+    onText('Solar panels convert sunlight into electrical ener');
+    assert.deepEqual(spoken,['Solar panels convert sunlight into electrical']);
+    onText('gy using semiconductors.');
+    onText(' An example voltage is 3.');
+    assert.equal(spoken.length,2);
+    onText('75 volts.');
+    finish=resolve;
+  })}};
+  source('turns.js',{window,AbortController});
+  const turns=window.createXCTurns({stopSpeech:stub,removeTyping:stub,busy:stub,commit:stub,
+    history:()=>[],fastVoice:()=>true,localAnswer:()=>'',
+    add:(role,content)=>{const m={role,content};messages.push(m);return m;},
+    typing:stub,render:stub,say:s=>spoken.push(s),error:assert.fail,name:()=>'Alex',connected:stub});
+  const stream=turns.send('Explain solar panels');
+  finish();
+  await stream;
+  assert.equal(spoken.join(' '),messages.at(-1).content);
+  assert.equal(spoken[1],'energy using semiconductors.');
+  assert.equal(spoken.at(-1),'An example voltage is 3.75 volts.');
+});
+
+test("Grok sends locally recognized text, omits audio and only forwards text delta events",async()=>{
+  const state=mockNative("xcDesktop");
+  await state.client.connect("XAI_API_KEY="+fixtures.grok.key,true,"grok");
+  state.bridge.transcribeWav=async()=>"What is a parsec?";
+  const answer=[];
+  await ask(state.client,{question:"",audio:"never-send-audio",onText:t=>answer.push(t)});
+  const payload=state.calls.at(-1).body;
+  assert.equal(payload.input.at(-1).content,"What is a parsec?");
+  assert.ok(!JSON.stringify(payload).includes("never-send-audio"));
+  assert.deepEqual(answer,["What is a parsec?\n","OK"]);
+});
+
+for (const [name,key,host,header] of [
+  ["grok","XAI_API_KEY=xai-12345678901234567890","api.grok.com","authorization"],
+  ["elevenlabs","ELEVENLABS_API_KEY=sk_12345678901234567890","api.elevenlabs.io","xi-api-key"],
+  ["fish","FISH_API_KEY=fish12345678901234567890","api.fish.audio","authorization"]
+]) {
+  test(name+" voice keeps its key isolated, protects failed replacements and validates voice IDs",async()=>{
+    const calls=[],stored=new Map();
+    const client=loadProvider({xcDesktop:{
+      saveApiKey:(provider,value)=>{stored.set(provider,value);return true;},
+      readApiKey:provider=>stored.get(provider)
+    }},async(url,opts)=>{
+      calls.push({url,opts});
+      return new Response(Uint8Array.of(0,128,255,77));
+    });
+    const signal=new AbortController().signal;
+    const expected=key.split("=")[1], test=k=>client.testVoice(name,k,"",signal,async bytes=>{
+      assert.deepEqual([...new Uint8Array(bytes)],[0,128,255,77]);
+      return {duration:1};
+    });
+    await test(key);
+    assert.equal(stored.get(name),expected);
+    await assert.rejects(test("GEMINI_API_KEY="+fixtures.gemini.key),/provider/);
+    await assert.rejects(client.voiceStream(name,"text","../../other",signal),/voice ID/);
+    assert.equal(calls.length,1);
+    await assert.rejects(client.testVoice(name,key+"X","",signal,async()=>null),/playable/);
+    assert.equal(stored.get(name),expected);
+    assert.equal(client.ready,false);
+    const response=await client.voiceStream(name,"Sample text","",signal);
+    assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],[0,128,255,77]);
+    const {url,opts}=calls.at(-1);
+    assert.equal(new URL(url).host,host);
+    assert.equal(new Headers(opts.headers).get(header),(header==="authorization"?"Bearer ":"")+expected);
+    assert.equal(JSON.parse(opts.body).text,"Sample text");
+    assert.equal(opts.redirect,"error");
+    assert.ok(!url.includes(expected) && !opts.body.includes(expected));
+    await client.forget(name);
+    await assert.rejects(client.voiceStream(name,"text","",signal),/settings/);
+    assert.equal(stored.get(name),"");
+  });
+}
+
+test("Finish replies ignores breaths and drops their pre-roll, then captures the next question",async()=>{
+  let port,locked=true,starts=0,clip;
+  class Context{
+    sampleRate=16000;
+    audioWorklet={addModule:async()=>{}};
+    resume=async()=>{};close=async()=>{};
+    createMediaStreamSource(){return {connect:stub};}
+    createBiquadFilter(){return {frequency:{},connect:stub};}
+    createGain(){return {gain:{},connect:stub};}
+  }
+  class Input{constructor(){port=this.port={}} connect(node){return node;} disconnect=stub;}
+  const window={addEventListener:stub,XCProvider:{ready:true,provider:"gemini"}};
+  const navigator={mediaDevices:{getUserMedia:async()=>({getAudioTracks:()=>[{}],getTracks:()=>[]})}};
+  source("voice.js",{window,navigator,AudioContext:Context,AudioWorkletNode:Input,TextEncoder,btoa});
+  const mic=window.createXCVoiceInput({isSpeaking:()=>locked,protectedReply:()=>locked,onState:stub,
+    onStart:()=>starts++,onError:assert.fail,onAudio:audio=>clip=Buffer.from(audio,"base64")});
+  await mic.start();
+  const frame=v=>port.onmessage({data:new Float32Array(320).fill(v)});
+  for(let i=0;i<48;i++)frame(.13*Math.sin(i*Math.PI/48));
+  for(let i=0;i<18;i++)frame(0);
+  assert.equal(starts,0);
+  locked=false;
+  for(let i=0;i<6;i++)frame(0);
+  for(let i=0;i<25;i++)frame(.027);
+  for(let i=0;i<18;i++)frame(0);
+  assert.equal(starts,1);
+  assert.ok(clip?.length>44);
+  assert.equal(clip.readInt16LE(44),0);
+  mic.cancel();
+});
+
+for (const platform of ["xcDesktop","xcAndroid"]) {
+  test(platform+" retains ten Gemini slots and sends only the selected credential", async()=>{
+    const state=mockNative(platform),{client,calls,saved}=state;
+    const keys=Array.from({length:10},(_,i)=>fixtures.gemini.key+"-000"+i);
+    saved.set("gemini",keys[0]); // previous release
+    await client.connect("",false,"gemini");
+    const progress=[];
+    await client.connect(keys.slice(1).map(k=>"GEMINI_API_KEY="+k).join("\r\n"),true,"gemini",undefined,
+      (i,n)=>progress.push([i,n]));
+    assert.deepEqual(progress.at(-1),[9,9]);
+    const info=await client.keyInfo("gemini");
+    assert.equal(info.entries.length,10);
+    assert.equal(info.selected,2);
+    assert.ok(!JSON.stringify(info).includes("placeholder"));
+    await client.connect("",true,"gemini",10);
+    await ask(client,{question:"What is gold?"});
+    assert.equal(calls.at(-1).key,keys[9]);
+    assert.ok(!JSON.stringify(calls.at(-1).body).includes("placeholder"));
+    const previous=saved.get("gemini"), count=calls.length;
+    await assert.rejects(client.connect("AIza-extra-placeholder-key",true),/10 keys/);
+    await assert.rejects(client.connect([keys[2],keys[2]].join("\n"),true),/twice/);
+    await assert.rejects(client.connect(keys[2]+"\nOPENAI_API_KEY="+fixtures.openai.key,true),/provider/);
+    assert.equal(calls.length,count);
+    assert.equal(previous,saved.get("gemini"));
+    const restored=mockNative(platform);
+    restored.saved.set("gemini",previous);
+    await restored.client.connect("",false);
+    assert.equal(restored.calls.at(-1).key,keys[9]);
+    assert.equal(await restored.client.forget("gemini",3),false);
+    assert.equal(restored.client.ready,true);
+    assert.equal((await restored.client.keyInfo("gemini")).entries.length,9);
+    assert.equal(await restored.client.forget("gemini",10),true);
+    assert.equal(restored.client.ready,false);
+    assert.equal(await restored.client.connect("",false),null);
+    await restored.client.connect("",true,"gemini",1);
+    assert.equal(restored.calls.at(-1).key,keys[0]);
+    assert.ok(calls.every(c=>keys.includes(c.key)));
+  });
+}
+test("A rejected final key or unsuccessful write preserves the previous working key",async()=>{
+  const {client,bridge,calls,saved}=mockNative("xcDesktop");
+  const original=fixtures.openai.key;
+  await client.connect(original,true,"openai");
+  const stateKey=original+"-invalid";
+  const rejected=mockNative("xcDesktop");
+  await rejected.client.connect(original,true,"openai");
+  const send=rejected.bridge.aiRequest;
+  rejected.bridge.aiRequest=(...args)=>{
+    rejected.status=args[3]===stateKey?401:200;
+    send(...args);
+  };
+  await assert.rejects(rejected.client.connect(original+"-other\n"+stateKey,true,"openai"),
+    e=>/Key 2 of 2/.test(e.message) && !e.message.includes(original));
+  assert.equal(rejected.saved.get("openai"),original);
+  await ask(rejected.client);
+  assert.equal(rejected.calls.at(-1).key,original);
+  bridge.saveApiKey=()=>false;
+  await assert.rejects(client.connect(original+"-next",true,"openai"),/unchanged/);
+  await ask(client);
+  assert.equal(calls.at(-1).key,original);
+  assert.equal(saved.get("openai"),original);
+});
+test("Grok speech reuses only the selected chat key after a restart",async()=>{
+  const storage=new Map(),calls=[];
+  const bridge={readApiKey:p=>storage.get(p),saveApiKey:(p,v)=>{storage.set(p,v);return true;}};
+  const service=()=>loadProvider({xcDesktop:bridge},async(url,opts)=>{
+    calls.push(opts.headers.Authorization);
+    return url.endsWith("/tts") ? new Response(Uint8Array.of(1,2,3)) : new Response(sse("grok","OK"));
+  });
+  const a=fixtures.grok.key,b=a+"-other";
+  const first=service();
+  await first.connect(a+"\n"+b,true,"grok");
+  await first.connect("",true,"grok",2);
+  const restored=service(),signal=new AbortController().signal;
+  await restored.voiceStream("grok","Test","",signal);
+  assert.equal(calls.at(-1),"Bearer "+b);
+  await restored.testVoice("grok",b,"",signal,async()=>({duration:1}));
+  assert.equal((await restored.keyInfo("grok")).entries.length,2);
+  await restored.forget("grok");
+  assert.equal((await restored.keyInfo("grok")).entries.length,1);
+  await assert.rejects(restored.voiceStream("grok","Test","",signal),/settings/);
+});
+test("Browser keys remain session-only and each provider gets the detail instruction",async()=>{
+  const calls=[];
+  const client=loadProvider({},async(url,opts)=>{
+    if (url.includes("models?"))return Response.json(models);
+    const provider=providers.find(p=>fixtures[p].host===new URL(url).host);
+    calls.push(JSON.parse(opts.body));
+    return new Response(sse(provider,"OK"));
+  });
+  for (const p of providers) {
+    await client.connect(fixtures[p].key+"\n"+fixtures[p].key+"-two",true,p);
+    await client.connect("",true,p,2);
+    assert.equal((await client.keyInfo(p)).selected,2);
+    await ask(client,{question:"What is gold?"});
+    const payload=JSON.stringify(calls.at(-1));
+    assert.match(payload,/thorough explanation by default/);
+    assert.match(payload,/concrete everyday examples/);
+    assert.match(payload,/explicit requests for a short answer/);
+    assert.doesNotMatch(payload,/Give details when asked/);
+  }
+  assert.equal(client.persistent,false);
+  assert.equal((await loadProvider({}).keyInfo("gemini")).entries.length,0);
+});
+test("A multi-paragraph gold explanation starts speaking before completion and reaches the final sentence", async()=>{
+  const spoken=[],messages=[];
+  const answer=[
+    "Gold is a metallic element with the chemical symbol Au and atomic number 79. Its distinctive yellow color makes it easy to recognize.",
+    "Pure gold is soft and easy to shape. A goldsmith can turn a small piece into a thin sheet of gold leaf or draw it out into a fine wire.",
+    "Gold resists corrosion. That is why manufacturers use thin gold coatings on some electrical contacts, where a reliable connection matters over time.",
+    "Gold purity is measured in karats. An 18 karat ring contains 75 percent gold by mass. The other metals can make the ring harder and change its color."
+  ].join("\n\n");
+  const window={XCProvider:{ready:true,chat:async({onText})=>{
+    for (let i=0;i<answer.length;i+=17){
+      onText(answer.slice(i,i+17));
+      if(i===102)assert.ok(spoken.length);
+    }
+  }}};
+  source("turns.js",{window,AbortController});
+  const turns=window.createXCTurns({stopSpeech:stub,removeTyping:stub,busy:stub,commit:stub,
+    history:()=>[],fastVoice:()=>true,localAnswer:()=>'',
+    add:(role,content)=>{const m={role,content};messages.push(m);return m;},
+    typing:stub,render:stub,say:s=>spoken.push(s),error:assert.fail,name:()=>'Alex',connected:stub});
+  await turns.send("What is gold?");
+  assert.equal(messages.at(-1).content,answer);
+  assert.equal(spoken.join(" ").replace(/\s+/g," "),answer.replace(/\s+/g," "));
+});
+
+for(const id of providers)test(id+" shares one approved still only with the selected provider",async()=>{
+  const image="ZXhhbXBsZS1qaXBlZw==",payload=JSON.stringify({answer:"One label",objects:[]});
+  let images=0;
+  const ai=loadProvider({},async(url,opts)=>{
+    if(url.includes('models?'))return Response.json(models);
+    if(opts.body.includes(image)){
+      images++;assert.equal(new URL(url).host,fixtures[id].host);
+      assert.ok(opts.body.includes('Read the label'));
+      assert.ok(!opts.body.includes(fixtures[id].key));
+      if(id==='gemini')return Response.json(fixtures[id].event(payload));
+      return new Response(sse(id,payload));
+    }
+    return new Response(sse(id,'OK'));
+  });
+  await ai.connect(fixtures[id].key,true,id);
+  const signal=new AbortController().signal;
+  await assert.rejects(ai.visionFrame(image,'Read the label','',signal,'other'));
+  assert.equal(images,0);
+  const result=await ai.visionFrame(image,'Read the label','',signal,id);
+  assert.equal(result.answer,'One label');assert.equal(images,1);
 });

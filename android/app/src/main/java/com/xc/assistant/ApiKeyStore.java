@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.util.HashSet;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -33,8 +34,23 @@ final class ApiKeyStore {
         return generator.generateKey();
     }
 
+    // The encrypted record may hold ten slots. AiTransport accepts exactly one key.
+    private static boolean validStoredKeys(AiProvider provider, String value) {
+        if (value.isEmpty() || AiProvider.validKey(value)) return true;
+        if (provider == AiProvider.FISH || provider == AiProvider.ELEVENLABS || value.length() > 5400) return false;
+        String[] fields = value.split("\\|", -1);
+        if (fields.length != 12 || !"xc1".equals(fields[0]) || !fields[1].matches("[0-9]|10")) return false;
+        int active = Integer.parseInt(fields[1]);
+        HashSet<String> keys = new HashSet<>();
+        for (int i = 2; i < fields.length; i++) {
+            String key = fields[i];
+            if (!key.isEmpty() && (!AiProvider.validKey(key) || !keys.add(key))) return false;
+        }
+        return !keys.isEmpty() && (active == 0 || !fields[active + 1].isEmpty());
+    }
+
     static synchronized boolean save(Context context, AiProvider provider, String value) {
-        if (provider == null || value == null || (!value.isEmpty() && !AiProvider.validKey(value))) return false;
+        if (provider == null || value == null || !validStoredKeys(provider, value)) return false;
         String alias = alias(provider);
         SharedPreferences.Editor editor = context.getSharedPreferences(alias, Context.MODE_PRIVATE).edit();
         if (value.isEmpty()) return editor.clear().commit();

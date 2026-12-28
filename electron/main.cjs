@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, safeStorage, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, session, safeStorage, shell, Menu, Tray } = require("electron");
 const { createDevice } = require("./device.cjs");
 const fs = require("node:fs");
 const { parseEnv } = require("node:util");
@@ -10,8 +10,48 @@ const { transcribeWav, prepareTranscription, cancelTranscription } = require("./
 
 let appServer;
 let mainWindow;
-let speechProcess;
+let tray, quitting = false, backgroundListening = false;
+const trayLaunch = process.argv.includes("--background");
+let inTray = trayLaunch;
+const trayIcon = path.join(__dirname, "../www/assets/xc.ico");
+function sendTrayState() {
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isCrashed()) {
+    mainWindow.webContents.setBackgroundThrottling(false);
+    mainWindow.webContents.send("xc:tray", { hidden: inTray, listen: inTray && backgroundListening });
+  }
+}
+function showXC() {
+  if (!mainWindow || quitting) return;
+  inTray = false;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  sendTrayState();
+}
+function hideXC() {
+  if (!tray || quitting || !mainWindow) return;
+  inTray = true;
+  sendTrayState();
+  mainWindow.hide();
+}
+function installTray() {
+  tray = new Tray(trayIcon);
+  tray.setToolTip("XC  •  Click to open");
+  tray.on("click", showXC);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    {label:"Open XC", click:showXC},
+    {label:"Stop visual sharing", click:()=>mainWindow?.webContents.send('xc:vision-stop')},
+    {label:"Listen while in tray", type:"checkbox", checked:false, click:item=>{
+      backgroundListening = item.checked;
+      tray.setToolTip(backgroundListening ? "XC  •  Background listening enabled" : "XC  •  Click to open");
+      sendTrayState();
+    }},
+    {type:"separator"},
+    {label:"Quit XC", click:()=>app.quit()}
+  ]));
+}
 let appOrigin;
+const vision=require('./vision.cjs')({trustedFrame,window:()=>mainWindow,icon:trayIcon,tray:()=>tray});
 app.setName("XC");
 let deviceTurn;
 ipcMain.on("xc:cancel-device", event => {
@@ -37,12 +77,22 @@ function trustedFrame(event) {
       new URL(event.senderFrame.url).origin === appOrigin;
   } catch { return false; }
 }
+// Setting is opt-in. Only the installed executable can request its own tray launch.
+ipcMain.handle("xc:sign-in", (event,enabled) => {
+  if (!trustedFrame(event) || !app.isPackaged || process.platform!=="win32") return null;
+  const item={path:process.execPath,args:["--background"]};
+  if (typeof enabled==="boolean") app.setLoginItemSettings({...item,openAtLogin:enabled});
+  return app.getLoginItemSettings(item).openAtLogin;
+});
 const cancelRequests = installGeminiTransport(ipcMain, trustedFrame);
 function dataPath(file) { return path.join(app.getPath("userData"), file); }
 const providerKeys = new Map([
   ["gemini", ["GEMINI_API_KEY"]],
   ["openai", ["OPENAI_API_KEY"]],
-  ["anthropic", ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"]]
+  ["anthropic", ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"]],
+  ["grok", ["GROK_API_KEY", "XAI_API_KEY"]],
+  ["fish", ["FISH_AUDIO_API_KEY", "FISH_API_KEY"]],
+  ["elevenlabs", ["ELEVENLABS_API_KEY"]]
 ]);
 ipcMain.handle("xc:key:read", async (event, provider = "gemini") => {
   if (!trustedFrame(event) || !providerKeys.has(provider)) return "";
@@ -55,9 +105,21 @@ ipcMain.handle("xc:key:read", async (event, provider = "gemini") => {
       (fs.existsSync(envFile) && lookup(parseEnv(fs.readFileSync(envFile, "utf8")))) || "";
   } catch { return ""; }
 });
+// Only the encrypted credential store accepts a set. The transport always
+// validates a single credential and cannot forward the serialized set.
+function validStoredKeys(provider,value) {
+  const valid = key => /^[a-z0-9_.-]{16,512}$/i.test(key);
+  if (!value || valid(value)) return true;
+  if (value.length > 5400 || ["fish","elevenlabs"].includes(provider)) return false;
+  const [tag,active,...keys] = value.split("|");
+  if (tag !== "xc1" || !/^(?:[0-9]|10)$/.test(active) || keys.length !== 10) return false;
+  const used = keys.filter(Boolean);
+  return used.length > 0 && used.every(valid) && new Set(used).size === used.length &&
+    (active === "0" || !!keys[Number(active)-1]);
+}
 ipcMain.handle("xc:key:save", async (event, key, provider = "gemini") => {
   if (!trustedFrame(event) || !providerKeys.has(provider) || typeof key !== "string" ||
-      (key && !/^[a-z0-9_.-]{16,512}$/i.test(key))) return false;
+      !validStoredKeys(provider, key)) return false;
   const file = dataPath(provider + ".enc");
   try {
     if (!key) {
@@ -98,11 +160,17 @@ function installMicrophonePermissions(origin) {
     }
   };
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if(permission==='pointerLock'){
+      callback(trusted(contents,details.requestingUrl||contents?.getURL())&&mainWindow.isVisible()&&mainWindow.isFocused());
+      return;
+    }
     const audioOnly = details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio";
-    callback(permission === "media" && audioOnly && trusted(contents, details.requestingUrl));
+    const videoOnly=details.mediaTypes?.length===1 && details.mediaTypes[0]==='video';
+    callback(permission==="media" && trusted(contents,details.requestingUrl) && (audioOnly || videoOnly && vision.cameraAllowed()));
   });
   session.defaultSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
-    return permission === "media" && details.mediaType === "audio" && trusted(contents, requestingOrigin);
+    if(permission==='pointerLock')return trusted(contents,requestingOrigin)&&mainWindow.isVisible()&&mainWindow.isFocused();
+    return permission === "media" && (details.mediaType==='audio' || details.mediaType==='video' && vision.cameraAllowed()) && trusted(contents, requestingOrigin);
   });
 }
 
@@ -126,11 +194,12 @@ async function createWindow() {
     minHeight: 650,
     show: false,
     title: "XC",
-    icon: path.join(__dirname, "../www/assets/xc.ico"),
+    icon: trayIcon,
     backgroundColor: "#000000",
     autoHideMenuBar: true,
     fullscreen: true,
     webPreferences: {
+      additionalArguments: inTray ? ["--xc-tray-launch"] : [],
       preload: `${__dirname}/preload.cjs`,
       contextIsolation: true,
       nodeIntegration: false,
@@ -138,15 +207,20 @@ async function createWindow() {
       autoplayPolicy: "no-user-gesture-required"
     }
   });
+  mainWindow.removeMenu();
   mainWindow.once("ready-to-show", () => {
+    if (inTray && tray) { sendTrayState(); return; }
     // Keep fullscreen native so Escape is available to dismiss renderer panels.
     if (!mainWindow.isFullScreen()) mainWindow.setFullScreen(true);
     mainWindow.show();
   });
   let closing = false;
+  mainWindow.on("query-session-end", () => { quitting = true; });
+  mainWindow.on("session-end", () => { quitting = true; });
   mainWindow.on("close", event => {
     if (closing || mainWindow.webContents.isCrashed()) return;
     event.preventDefault();
+    if (!quitting && tray) { hideXC(); return; }
     closing = true;
     mainWindow.webContents.send("xc:shutdown");
     setTimeout(() => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close(); }, 980);
@@ -158,6 +232,7 @@ async function createWindow() {
   appOrigin = origin;
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   mainWindow.webContents.on("will-navigate", event => event.preventDefault());
+  vision.install(origin);
   installMicrophonePermissions(origin);
   await mainWindow.loadURL(origin);
 }
@@ -173,7 +248,21 @@ ipcMain.on("xc:toggle-fullscreen", event => {
   if (trustedFrame(event)) mainWindow.setFullScreen(!mainWindow.isFullScreen());
 });
 
-app.whenReady().then(createWindow);
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", (_, argv) => {
+    if (!argv.includes("--background")) showXC();
+  });
+  app.on("activate", showXC);
+  app.whenReady().then(async () => {
+    // Removing the application menu also disables the Alt-key menu reveal.
+    Menu.setApplicationMenu(null);
+    try { installTray(); }
+    catch { inTray = false; }
+    await createWindow();
+  });
+}
 app.on("window-all-closed", () => app.quit());
 function stopSession() {
   deviceTurn = null;
@@ -182,6 +271,9 @@ function stopSession() {
   stopWindowsSpeech(true);
 }
 app.on("before-quit", () => {
+  quitting = true;
+  tray?.destroy();
+  tray = null;
   stopSession();
   if (appServer) appServer.close();
 });

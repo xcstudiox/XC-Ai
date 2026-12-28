@@ -126,7 +126,7 @@ button {transition:background .2s ease,border-color .2s ease,color .2s ease,box-
 .view:not(.hidden) {animation:view-reveal .32s ease both}
 @keyframes view-reveal {from {opacity:0;transform:translateY(7px)} to {opacity:1;transform:translateY(0)}}
 
-/* The startup screen is dismissed by the application after seven seconds. */
+/* The startup screen is dismissed by the application after ten seconds. */
 .startup-screen {
   position:fixed;inset:0;z-index:100;display:grid;place-items:center;overflow:hidden;
   background:radial-gradient(ellipse at 50% 48%,rgba(33,96,129,.38),transparent 29%),
@@ -422,3 +422,20 @@ button:disabled {cursor:wait;opacity:.66}
   color:white;background:rgba(161,214,255,.12);border-color:var(--line-bright);
 }
 [data-screen="voice"] .exit-button:hover {color:#ffc2ba}
+
+/* Provider credentials stay in password inputs. Only suffixes appear in the picker. */
+.key-summary,.key-row {display:flex;align-items:center;gap:.65rem;min-width:0}
+.key-summary {justify-content:space-between;margin:1.05rem 0 .46rem}
+.key-summary label {margin:0}
+#key-count {color:#8ae9ff;font:600 1rem var(--tech);letter-spacing:.09em}
+.key-row .settings-input {flex:1;min-width:0}
+.key-row button {flex:none}
+#remove-key {color:#ffc0aa}
+#key-inputs {display:grid;gap:.48rem;max-height:18rem;overflow-y:auto;padding:2px;scrollbar-width:thin}
+.extra-key .clear-button {font-size:1.5rem;min-width:2.65rem;justify-content:center}
+.service-settings :disabled {opacity:.62;cursor:default}
+@media(max-width:530px) {
+  #saved-keys .key-row {align-items:stretch;flex-direction:column;gap:.26rem}
+  #saved-keys .settings-input {flex:auto}
+  #remove-key {align-self:flex-end}
+}

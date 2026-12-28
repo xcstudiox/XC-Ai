@@ -1,8 +1,8 @@
 {
   "name": "xc-assistant",
   "productName": "XC",
-  "version": "0.8.0",
-  "description": "XC voice assistant for desktop and Android",
+  "version": "0.17.0",
+  "description": "XC voice assistant for desktop, Android and iOS",
   "private": true,
   "main": "electron/main.cjs",
   "scripts": {
@@ -10,6 +10,7 @@
     "desktop": "electron .",
     "dist:win": "electron-builder --win nsis",
     "brand:build": "python tools/brand.py",
+    "cap:sync:ios": "cap sync ios",
     "cap:add:android": "cap add android",
     "cap:sync": "cap sync android",
     "cap:open": "cap open android"
@@ -19,7 +20,8 @@
   },
   "dependencies": {
     "@capacitor/android": "^8.0.0",
-    "@capacitor/core": "^8.0.0"
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/ios": "8.7.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.0.0",
@@ -39,6 +41,12 @@
       "www/**/*",
       "package.json"
     ],
+    "mac": {
+      "extendInfo": {
+        "NSCameraUsageDescription": "XC uses your camera only when you select Use camera in Vision.",
+        "NSMicrophoneUsageDescription": "XC uses your microphone for spoken questions and commands."
+      }
+    },
     "win": {
       "icon": "www/assets/xc.ico",
       "target": [

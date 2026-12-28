@@ -3,10 +3,25 @@
 import * as T from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 
+import {Pilot,course} from './flight-model.js';
+import {propulsion} from './propulsion.js';
+import {rigSuit} from './flight-rig.js';
+import {world} from './flight-city.js';
+import {presets,loadMaterials} from './flight-sky.js';
+import {flightFX} from './flight-fx.js';
+import {mouseLook} from './flight-look.js';
+import {SuitRagdoll} from './flight-ragdoll.js';
+import {flightRadio} from './flight-radio.js';
+import {copilot} from './flight-copilot.js';
+import {waterMotion} from './flight-wake.js';
+import {ground} from './flight-region.js';
+import {downwash} from './flight-downwash.js';
+import {rescueScene} from './flight-rescue.js';
+import {impacts} from './flight-debris.js';
+import {district,streetAssets} from './flight-district.js';
 const {clamp, damp}=T.MathUtils;
 const V=(...xyz)=>new T.Vector3(...xyz);
-const course=[[0,38,-70],[-12,45,-152],[11,55,-250],[23,40,-346],[-5,32,-452],
-              [-23,46,-553],[-8,66,-644],[18,57,-751],[6,36,-856],[0,42,-955]];
+
 const color = hex => new T.MeshBasicMaterial({color:hex});
 const tau=2*Math.PI;
 function mesh(parent,geometry,material,x=0,y=0,z=0) {
@@ -23,94 +38,6 @@ function tex(w,h,paint) {
   t.colorSpace=T.SRGBColorSpace;
   return t;
 }
-function gradient(g,colors) {
-  for(const [at,c] of colors)g.addColorStop(at,c);
-  return g;
-}
-function world(scene) {
-  let state=782;
-  function rnd(){state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;}
-  const sky=tex(2048,1024,(c,w,h)=>{
-    c.fillStyle=gradient(c.createLinearGradient(0,0,0,h),[[0,'#183876'],[.29,'#3576af'],[.4,'#90c6ed'],
-      [.475,'#ffd4ac'],[.5,'#f5e4cd'],[.53,'#708baf'],[.58,'#203e6d'],[1,'#061227']]);
-    c.fillRect(0,0,w,h);
-    for(let i=0;i<360;i++){
-      const x=rnd()*w,y=300+rnd()*171,r=14+rnd()*95;
-      c.save();
-      c.translate(x,y);c.scale(1,.013+rnd()*.11);
-      c.fillStyle=gradient(c.createRadialGradient(0,0,0,0,0,r),[[0,'#ffe1c644'],[1,'#fffdee00']]);
-      c.fillRect(-r,-r,r*2,r*2);
-      c.restore();
-    }
-    const x=w*.79,y=h*.455;
-    c.fillStyle=gradient(c.createRadialGradient(x,y,5,x,y,268),[[0,'#fffde1'],[.06,'#ffcd8fdc'],[.34,'#ffb17577'],[1,'#ffbd8000']]);
-    c.fillRect(0,0,w,h);
-    c.fillStyle='#fff8df';c.beginPath();c.arc(x,y,10,0,tau);c.fill();
-  });
-  sky.mapping=T.EquirectangularReflectionMapping;
-  scene.environment=scene.background=sky;
-  scene.environmentIntensity=1.55;
-  scene.fog=new T.FogExp2(0xb8cfe4,.00355);
-  scene.add(new T.HemisphereLight(0xe5f4ff,0x7792c9,1.38));
-  const sun=new T.DirectionalLight(0xffe0b6,3.5);
-  sun.position.set(2,2.1,-3);scene.add(sun);
-  const fill=new T.DirectionalLight(0xcfe8ff,2.1);
-  fill.position.set(-3,3,3);scene.add(fill);
-  const sea=mesh(scene,new T.PlaneGeometry(3400,4400),new T.ShaderMaterial({
-    uniforms:{t:{value:0}},vertexShader:`
-      varying vec3 p;
-      void main(){vec4 q=modelMatrix*vec4(position,1.);p=q.xyz;gl_Position=projectionMatrix*viewMatrix*q;}`,
-    fragmentShader:`
-      uniform float t;varying vec3 p;
-      float hash(vec2 a){return fract(sin(dot(a,vec2(7.67,23.37)))*749.46);}
-      float noise(vec2 a){vec2 b=floor(a),u=smoothstep(0.,1.,fract(a));
-        return mix(mix(hash(b),hash(b+vec2(1.,0.)),u.x),mix(hash(b+vec2(0.,1.)),hash(b+1.),u.x),u.y);}
-      void main(){
-        vec3 d=normalize(p-cameraPosition);
-        float ripple=noise(p.xz*vec2(.22,1.85)+t*.32)*.6+noise(p.xz*vec2(.14,.54)-t*.24)*.4;
-        float light=pow(max(0.,1.-abs(d.x-.25)),18.);
-        float gleam=smoothstep(.45,.97,ripple)*light;
-        vec3 water=mix(vec3(.017,.086,.171),vec3(.15,.43,.64),ripple*(1.-abs(d.y)*.64));
-        water+=vec3(2.,1.4,.68)*gleam;
-        float fog=1.-exp(-pow(length(cameraPosition-p)*.0042,2.));
-        gl_FragColor=vec4(mix(water,vec3(.62,.72,.8),fog),1.);
-        #include <colorspace_fragment>
-      }`
-  }),0,0,-480);
-  sea.rotation.x=-Math.PI/2;
-  // Instanced waterfront, lit curtain walls, rooftop equipment and navigation lights.
-  const facade=tex(256,512,(c,w,h)=>{
-    c.fillStyle='#5c7896';c.fillRect(0,0,w,h);
-    for(let i=0;i<16;i++)for(let j=0;j<42;j++){
-      c.fillStyle=rnd()<.064?'#ffda95':rnd()<.09?'#a0cce3':rnd()<.5?'#263957':'#345479';
-      c.fillRect(i*16+1,j*12+1,14,9);
-    }
-  });
-  const blocks=[],roofs=[],lights=[];
-  for(const side of [-1,1]){
-    roofs.push([side*185,1,-500,276,3,1540]);
-    for(let row=0;row<10;row++)for(let i=0;i<57;i++){
-      const x=side*(64+row*29+rnd()*5),z=126-i*25+rnd()*4,w=10+rnd()*13,d=11+rnd()*10;
-      const h=6+Math.pow(rnd(),2)*(38+Math.min(row,5)*23);
-      blocks.push([x,h/2,z,w,h,d]);
-      roofs.push([x,h,z,w+.32,.7,d+.32],[x+1,h+1.3,z,w*.61,2.2,d*.59]);
-      if(h>35) {
-        roofs.push([x,h+4,z,.46,8,.46]);
-        lights.push([x,h+8,z,.63,.66,.63]);
-      }
-    }
-  }
-  function batch(boxes,mat) {
-    const m=new T.InstancedMesh(new T.BoxGeometry(),mat,boxes.length);
-    boxes.forEach(([x,y,z,w,h,d],i)=>m.setMatrixAt(i,new T.Matrix4().makeScale(w,h,d).setPosition(x,y,z)));
-    scene.add(m);
-  }
-  batch(blocks,new T.MeshStandardMaterial({map:facade,metalness:.31,roughness:.34}));
-  batch(roofs,new T.MeshLambertMaterial({color:0x34455e}));
-  batch(lights,color(0xff923d));
-  return sea;
-}
-
 function arcGates(scene) {
   const steel=new T.MeshStandardMaterial({color:0x153454,metalness:.72,roughness:.31});
   const emit=color(0x71faff), stripe=color(0xffad49);
@@ -133,74 +60,58 @@ function arcGates(scene) {
   });
 }
 
-function animateSuit(model) {
-  const bone=name=>model.getObjectByName(name);
-  const chest=bone('Chest'),head=bone('Helmet');
-  const glow=tex(96,96,c=>{
-    c.fillStyle=gradient(c.createRadialGradient(48,48,0,48,48,48),[[0,'#ffffff'],[.16,'#9afaff'],[.42,'#14bfff87'],[1,'#079aff00']]);
-    c.fillRect(0,0,96,96);
-  });
-  const limbs=['R','L'].map((s,i)=>{
-    const sign=i*2-1;
-    const upper=bone('Shoulder'+s), elbow=bone('Elbow'+s),wrist=bone('Wrist'+s),hip=bone('Hip'+s),knee=bone('Knee'+s),boot=bone('Boot'+s);
-    const jets=[boot,wrist].map((anchor,j)=>{
-      const socket=new T.Group();
-      socket.position.set(0,j?-.12:-.121,j?.025:.02);
-      anchor.add(socket);
-      const size=j?.05:.085;
-      const light=new T.Sprite(new T.SpriteMaterial({map:glow,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
-      light.scale.setScalar(size*6.8);
-      socket.add(light);
-      const plume=mesh(socket,new T.ConeGeometry(size,1,16,1,true),new T.ShaderMaterial({
-        transparent:true,blending:T.AdditiveBlending,depthWrite:false,
-        vertexShader: `varying vec2 coord;
-          void main(){coord=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-        fragmentShader: `varying vec2 coord;
-          void main(){float heat=1.-coord.y;
-            vec3 hue=mix(vec3(.025,.25,1.),vec3(.67,1.,1.),heat);
-            gl_FragColor=vec4(hue,heat*heat*.95);
-            #include <colorspace_fragment>
-          }`
-      }));
-      plume.rotation.z=Math.PI;
-      return {plume,light,size};
-    });
-    return {upper,elbow,wrist,hip,knee,boot,sign,jets};
-  });
-  return (time,drive,bank,lift)=>{
-    chest.rotation.x=.095*drive+.014*Math.sin(2.4*time);
-    head.rotation.x=-.71*drive-.17*lift;
-    head.rotation.y=-bank*.22+.052*Math.sin(time);
-    for(const {upper,elbow,wrist,hip,knee,boot,sign,jets} of limbs) {
-      upper.rotation.z=sign*(.16+.09*drive+.04*Math.sin(time*2+sign))+.17*bank;
-      upper.rotation.x=.12+.19*drive+.06*sign*bank;
-      elbow.rotation.x=-.19+.08*drive;
-      wrist.rotation.z=-sign*.18;
-      hip.rotation.x=-.18+.17*drive+sign*.115*(1-drive)+.03*Math.sin(time*2+sign);
-      knee.rotation.x=.29-.21*drive+sign*.087*(1-drive);
-      boot.rotation.x=.21+.19*drive;
-      for(const {plume,light,size} of jets) {
-        const h=size*(4+drive*11+lift*1.5+.48*Math.sin(time*42+sign));
-        plume.scale.y=h;plume.position.y=-h/2;
-        light.material.opacity=.82+.18*Math.sin(time*39+sign);
-      }
-    }
-  };
-}
-
-export async function mount(root,signal) {
+export async function mount(root,signal,options={},save=()=>{}) {
   const $=q=>root.querySelector(q), keys=new Set();
   const title=$('#flight-intro'),launch=$('#launch'),info=$('#flight-info'),marker=$('#flight-target');
   const gates=$('#gates'),speed=$('#speed'),timer=$('#flight-time');
-  const sound=name=>window.XCAudio?.event(name);
+  const alerts=$('#flight-voice'),recover=$('#flight-recover');
+  alerts.checked=options.voice!==false;
+  const voice=flightRadio(window.XCAudio,signal);
+  const radio=copilot($('#flight-radio'),voice,()=>alerts.checked);
+  const sound=name=>{
+    if(name==='splash'||name==='breach')water.hit(pos,pilot.vel,name==='breach');
+    window.XCAudio?.event(name);
+    if(name==='sonic')radio.event(name);
+  };
   const on=(node,event,fn)=>node.addEventListener(event,fn,{signal});
-  const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:false});
+  const graphics=$('#flight-quality'),light=$('#flight-light'),boot=$('#flight-boot');
+  graphics.value=Object.hasOwn(presets,options.quality)?options.quality:(matchMedia('(pointer:coarse)').matches?'Medium':'High');
+  light.value=[...light.options].some(o=>o.value===options.light)?options.light:'cycle';
+  const saveFlight=()=>save({quality:graphics.value,light:light.value,voice:alerts.checked});
+  on(alerts,'change',()=>{if(!alerts.checked)voice.stop?.();saveFlight();});
+  const settings={preset:presets[graphics.value],light:light.value};
+  const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  function stage(n,msg){
+    boot.querySelector('progress').value=n;
+    boot.querySelector('small').textContent=msg;
+  }
+  stage(.25,'Calibrating optics');
+  const renderer=new T.WebGLRenderer({antialias:settings.preset.pixels>1400000,powerPreference:'high-performance',alpha:false});
   renderer.toneMapping=T.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.04;
   root.prepend(renderer.domElement);
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(52,1,.08,2400);
-  let frame=0,run=false,time=0,elapsed=0,idx=0,last=null,bank=0,drive=0;
-  const pos=V(0,38,0),vel=V(),aim=V(),focus=V(),desired=V();
+  let run=false,time=0,last=null,rig,city;
+  const contact=mesh(scene,new T.PlaneGeometry(2.22,1.36),new T.MeshBasicMaterial({
+    map:tex(96,96,c=>{
+      const g=c.createRadialGradient(48,48,1,48,48,48);
+      g.addColorStop(0,'#03070d');g.addColorStop(1,'#03070d00');c.fillStyle=g;c.fillRect(0,0,96,96);
+    }),depthWrite:false,transparent:true,polygonOffset:true,polygonOffsetFactor:-1
+  }));
+  contact.rotation.x=-Math.PI/2;contact.visible=false;
+  const pilot=new Pilot(),{pos}=pilot,aim=V(),focus=V(),offset=V();
+  const rescueButton=$('#rescue-flight'),walkButton=$('#walk-flight'),freeButton=$('#free-flight'),retry=$('#retry-flight'),rollButton=$('#barrel-roll');
+  const meter=$('.thrust-meter span'),boostKey=$('[data-key="ShiftLeft"]'),liftKey=$('[data-key="Space"]');
+  let walking=false,footStart=false;
+  function groundUI(active){
+    if(active===walking)return;
+    walking=active;
+    root.classList.toggle('on-foot',active);
+    boostKey.textContent=active?'RUN':'BOOST';
+    liftKey.textContent=active?'FLY':'UP';
+    meter.textContent=active?'PACE':'THRUST';
+  }
+  const engine=propulsion(window.XCAudio,signal);
   const pressed=(code)=>Number(keys.has(code));
   const dispose=(group)=>{
     group.traverse(o=>{
@@ -214,75 +125,177 @@ export async function mount(root,signal) {
     });
   };
   signal.addEventListener('abort',()=>{
-    cancelAnimationFrame(frame);
+    renderer.setAnimationLoop(null);
+    rig?.dispose();
     dispose(scene);
     scene.environment?.dispose();
     renderer.dispose();
+    renderer.forceContextLoss();
     renderer.domElement.remove();
-    root.classList.remove('airborne');
+    root.classList.remove('airborne','tumbling');
+    radio.reset();recover.hidden=true;
     title.hidden=false;marker.hidden=true;
-    launch.textContent='Launch';
+    launch.textContent='Time trial';
+    root.classList.remove('rescue');$('#rescue-hud').hidden=$('#rescue-mark').hidden=true;
+    groundUI(false);rescueButton.disabled=walkButton.disabled=freeButton.disabled=true;
+    root.classList.remove('free','overdrive');
     gates.textContent=speed.textContent=timer.textContent='';
   },{once:true});
+  // Adapt only after sustained frame pressure. UI resolution is independent
+  // from WebGL, and resolution recovers with hysteresis on faster devices.
+  let quality=1,average=16,samples=0,rate=0,frames=0,measuredAt=0,wide=false,readoutTime=-1;
   function resize(){
     const w=root.clientWidth,h=root.clientHeight;
-    renderer.setPixelRatio(Math.min(devicePixelRatio,1.6,Math.sqrt(2400000/(w*h))));
-    renderer.setSize(w,h);
+    wide=w>720;
+    const ratio=quality*Math.min(devicePixelRatio,1.6,Math.sqrt(settings.preset.pixels/(w*h)));
+    if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
+    if(renderer.domElement.clientWidth!==w || renderer.domElement.clientHeight!==h)renderer.setSize(w,h);
     renderer.domElement.dataset.aspect=String(w/h);
     camera.aspect=w/h;
     camera.updateProjectionMatrix();
   }
   resize();on(window,'resize',resize);
-  const sea=world(scene),rings=arcGates(scene);
-  const bytes=await fetch('./assets/Octane.glb',{signal}).then(r=>{
+  const observer=new ResizeObserver(()=>{if(!signal.aborted&&root.clientWidth&&root.clientHeight)resize();});
+  observer.observe(root);signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
+  for(const select of [graphics,light])on(select,'change',()=>{
+    settings.preset=presets[graphics.value];settings.light=light.value;
+    quality=1;average=16;samples=0;rate=frames=measuredAt=0;resize();
+    saveFlight();
+  });
+  const [assets,bytes,street]=await Promise.all([
+    loadMaterials(signal,n=>stage(.35+n*.19,'Loading surface maps')),
+    fetch('./assets/Octane.glb',{signal}).then(r=>{
     if (!r.ok) throw Error('Flight model '+r.status);
     return r.arrayBuffer();
-  });
+  }),streetAssets(signal),voice.loaded]);
+  settings.street=street;
+  signal.throwIfAborted();
+  stage(3,'Building the waterfront');
+  const sea=world(scene,renderer,signal,assets,settings),rings=arcGates(scene);
   const gltf=await new GLTFLoader().parseAsync(bytes,'');
+  if (!signal.aborted)city=await district(scene,sea,signal);
   const suit=gltf.scene;
   if(signal.aborted){dispose(suit);return;}
   suit.traverse(o=>{
     if(!o.isSkinnedMesh)return;
     o.frustumCulled=false;
-    o.material.emissiveIntensity=2.5;
-    o.material.roughness=.85;
+    o.castShadow=o.receiveShadow=true;
+    settings.suitMaterial=o.material;
+    o.material.emissiveIntensity=2.35;
+    o.material.color.multiplyScalar(1.48);
+    o.material.metalness=.79;
+    o.material.roughness=.84;
+    o.material.envMapIntensity=2.14;
     o.material.map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
   });
+  // Secondary view draws district geometry, street lamps and aircraft only.
+  scene.traverse(o=>{if(o!==sea && !o.material?.transparent)o.layers.enable(1);});
   const hero=new T.Group();
   hero.add(suit);scene.add(hero);
   suit.position.y=-1.2;
-  const pose=animateSuit(suit);
-  const touch=matchMedia('(pointer:coarse),(max-width:760px)').matches;
-  info.textContent='Fly through 10 gates before time runs out.\n'+(touch?
-    'Hold ▲ to fly. Steer with ◀ ▶ and change altitude with UP and DN.':
-    'W / S   Forward and brake     •     A / D   Steer\nSpace / C   Rise and dive     •     Shift   Boost');
-  function start() {
-    if (run || signal.aborted) return;
-    pos.set(0,38,0);vel.set(0,0,0);
-    idx=elapsed=drive=bank=0;
-    last=null;
-    run=true;
-    title.hidden=true;marker.hidden=false;
-    root.classList.add('airborne');
-    launch.blur();
-    camera.position.set(0,39.18,4.32);
-    focus.set(0,38.7,-1.5);
-    sound('launch');
+  rig=rigSuit(scene,suit,tex);
+  const composite=flightFX(renderer,signal,settings,rig.nozzles);
+  const {view,request,release}=mouseLook(renderer.domElement,root,on,signal,()=>run);
+  const effects=impacts(scene);
+  const surfaceFX=downwash(scene,settings,sea.userData.parks,tex);
+  const rescue=rescueScene(scene,root,rig,radio,effects,sound);
+  const cycleTarget=()=>{if(run&&rescue.game.active)rescue.game.lock=1-rescue.game.lock;};
+  on($('#rescue-switch'),'click',cycleTarget);
+  const water=waterMotion(scene,sea,rig.nozzles);
+  const ragdoll=new SuitRagdoll(suit,sea.userData,(kind,point,normal)=>{
+    if(kind==='water')return; // The first submerged joint triggers the splash.
+    if(kind==='recover'){sound('launch');return;}
+    if(kind!=='bounce')radio.event(kind);
+    if(kind==='fall')return;
+    if(kind==='splash'){
+      water.hit(point,pilot.vel);
+      window.XCAudio?.event('splash');
+      return;
+    }
+    effects.burst(kind,point,normal);
+    sound(kind==='tree'?'branch':kind==='bounce'?kind:'impact');
+  });
+  function tumble(kind,normal){
+    hero.position.copy(pos);
+    return ragdoll.start(pilot,kind,normal);
   }
-  function end(win){
+  function react(reason,point){
+    if(ragdoll.cooldown||ragdoll.active)return false;
+    if(reason==='water'||reason==='fall')return tumble(reason,V(0,1,0));
+    const hit=sea.userData.contact(point,reason==='dive'?1.41:1.15);
+    if(hit?.type==='boundary')return false;
+    const normal=hit?.normal||pilot.vel.clone().normalize().negate();
+    if(reason==='collision'&&-pilot.vel.dot(normal)<5)return false;
+    return tumble(hit?.type||(reason==='dive'?'terrain':'building'),normal);
+  }
+  stage(4,'Preparing flight systems');
+  const controls=
+    'Mouse   Look   ·   Hold RMB   Free look   ·   F   Center\nW / S   Move   ·   A / D   Turn   ·   Shift   Boost / run\nSpace   Rise / recover   ·   C   Land / dive   ·   Q / E   Roll\nZ / X   Strafe   ·   B   Brake   ·   N   Crouch   ·   J   Jump\nTab   Release mouse   ·   R   Reset   ·   V   Voice';
+  const help=()=>matchMedia('(pointer:coarse),(max-width:760px)').matches ?
+    'Swipe to look. Hold ▲ to move, FLY or UP to rise and DN to land or dive.' : controls;
+  info.textContent='Race through ten gates or explore the city.\n'+help();
+  on(window,'resize',()=>{
+    if(!run && launch.textContent==='Time trial')info.textContent='Race through ten gates or explore the city.\n'+help();
+  });
+  function start(free,foot=false,event,mission=false) {
+    if (run || signal.aborted || launch.disabled)return;
+    turnIn=title.hidden?0:hero.rotation.y-Math.PI;
+    footStart=foot;
+    pilot.home(free,foot);groundUI(foot);
+    radio.reset();ragdoll.reset();view.reset();effects.clear();
+    recover.hidden=true;root.classList.remove('tumbling');
+    pilot.tideEpoch=time;water.clear();
+    if(foot)turnIn=0;
+    yaw=drive=sway=climb=0;camera.fov=52;
+    last=null;run=true;
+    title.hidden=true;marker.hidden=free;
+    root.classList.add('airborne');
+    root.classList.toggle('free',free);
+    launch.blur();freeButton.blur();walkButton.blur();
+    camera.position.set(0,39.25,4.46);
+    focus.set(0,38.62,-1.3);
+    keys.clear();
+    request(event);
+    sound(foot?'footstep':'launch');
+    rescue.reset(mission);
+    pilot.combat=mission?rescue.game:null;
+    if(!mission)radio.event(foot?'walk':'launch');
+  }
+  function end(reason){
+    groundUI(false);
     run=false;
+    rescue.reset(false);pilot.combat=null;
+    release();radio.reset();ragdoll.reset();view.reset();effects.clear();water.clear();
+    recover.hidden=true;root.classList.remove('tumbling');
     title.hidden=false;marker.hidden=true;
-    root.classList.remove('airborne');
-    launch.textContent='Fly again';
-    info.textContent=win?'Course complete in '+elapsed.toFixed(2)+' seconds.\nAll ten gates cleared.':
-      'Time expired. You cleared '+idx+' of 10 gates.\nKeep the target centered and use boost on straights.';
+    root.classList.remove('airborne','free','overdrive');
+    launch.textContent=reason?'Fly again':'Time trial';
+    info.textContent=reason==='win'?'All ten gates cleared in '+pilot.elapsed.toFixed(2)+' seconds.':
+      reason==='timeout'?'Time expired. You cleared '+pilot.index+' of 10 gates.\nUse boost on straight sections.':
+      'Race through ten gates or explore the city.\n'+help();
     sound('notify');keys.clear();
+    pilot.home();
     gates.textContent=speed.textContent=timer.textContent='';
   }
-  on(launch,'click',start);
+  const roll=direction=>{if(run && !ragdoll.active && pilot.maneuver(direction))sound('roll');};
+  on(launch,'click',e=>start(false,false,e));
+  on(freeButton,'click',e=>start(true,false,e));
+  on(rescueButton,'click',e=>start(true,false,e,true));
+  on(walkButton,'click',e=>start(true,true,e));
+  on(retry,'click',()=>end(null));
+  on(rollButton,'click',()=>roll(pilot.bank<0?-1:1));
   on(document,'keydown',e=>{
-    if(e.code==='Enter' && !run && !e.repeat && !launch.disabled){e.preventDefault();start();return;}
-    if (!['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyC','ShiftLeft','ShiftRight'].includes(e.code))return;
+    if(e.altKey||e.ctrlKey||e.metaKey)return;
+    if(e.code==='Enter' && !run && !e.repeat && !launch.disabled && !e.target.matches?.('button,select')){e.preventDefault();start(false,false,e);return;}
+    if(!run)return;
+    if (e.code==='KeyV'&&!e.repeat){
+      alerts.checked=!alerts.checked;alerts.dispatchEvent(new Event('change'));
+      radio.event(alerts.checked?'unmute':'mute');return;
+    }
+    if (e.code==='KeyR' && !e.repeat){const free=pilot.free;run=false;start(free,footStart,undefined,rescue.game.active);return;}
+    if (['KeyQ','KeyE'].includes(e.code) && !e.repeat){roll(e.code==='KeyQ'?-1:1);return;}
+    if(e.code==='KeyT'&&!e.repeat){cycleTarget();return;}
+    if (!['KeyH','KeyK','KeyG','KeyZ','KeyX','KeyB','KeyJ','KeyN','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyC','ShiftLeft','ShiftRight'].includes(e.code))return;
     e.preventDefault();
     keys.add(e.code);
   });
@@ -293,80 +306,169 @@ export async function mount(root,signal) {
     on(b,'pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);});
     on(b,'lostpointercapture',()=>keys.delete(b.dataset.key));
   }
+  const collision=sea.userData.collision;
+  const relative=V();
+  let yaw=0,drive=0,sway=0,climb=0,turnIn=0;
   function step(dt){
-    const ahead=(pressed('KeyW')||pressed('ArrowUp'))-(pressed('KeyS')||pressed('ArrowDown'));
-    const strafe=(pressed('KeyD')||pressed('ArrowRight'))-(pressed('KeyA')||pressed('ArrowLeft'));
-    const lift=pressed('Space')-pressed('KeyC');
-    const boost=pressed('ShiftLeft')||pressed('ShiftRight');
-    const target=rings[idx].position;
-    aim.subVectors(target,pos);
-    const distance=-aim.z;
-    const error=Math.hypot(aim.x,aim.y);
-    // Leave room for corrections at a missed gate. A pilot can hover, line
-    // up, or reverse. Passing a gate requires an actual crossing inside it.
-    const approach=error>6.8 ? clamp((distance-7)*2.3,0,60) : 60;
-    const desiredSpeed=Math.min(approach,ahead>0?(boost?54:31):ahead*14);
-    vel.z=damp(vel.z,-desiredSpeed,7.6,dt);
-    vel.x=damp(vel.x,strafe*18,8,dt);
-    vel.y=damp(vel.y,lift*14,8,dt);
-    pos.addScaledVector(vel,dt);
-    pos.x=clamp(pos.x,-41,41);pos.y=clamp(pos.y,5,97);pos.z=Math.min(15,pos.z);
-    const miss=Math.hypot(target.x-pos.x,target.y-pos.y);
-    if(miss>7.15 && pos.z<target.z+3){pos.z=target.z+3;vel.z=0;}
-    if(pos.z<=target.z){
-      idx++;
-      sound('gate');
-      if(idx===rings.length){end(true);return;}
-      aim.subVectors(rings[idx].position,pos);
+    const input={
+      forward:(pressed('KeyW')||pressed('ArrowUp'))-(pressed('KeyS')||pressed('ArrowDown')),
+      turn:(pressed('KeyD')||pressed('ArrowRight'))-(pressed('KeyA')||pressed('ArrowLeft')),
+      lift:pressed('Space')-pressed('KeyC'),
+      strafe:pressed('KeyX')-pressed('KeyZ'),jump:pressed('KeyJ'),crouch:pressed('KeyN'),stop:pressed('KeyB'),
+      boost:pressed('ShiftLeft')||pressed('ShiftRight')
+    };
+    const oldYaw=pilot.yaw,wasDown=ragdoll.active;
+    view.update(dt,input,pilot);
+    ragdoll.advance(dt,pilot,input.lift>0);
+    if(wasDown&&!ragdoll.active)radio.event('recover');
+    const result=wasDown?null:pilot.move(dt,input,collision,sound,sea.userData.floor,react);
+    pilot.parameters();
+    if(rescue.game.active)rescue.update(dt,pilot,wasDown?()=>0:pressed,collision);
+    view.followTurn(pilot.yaw-oldYaw);
+    radio.update(dt,pilot,sea.userData,ragdoll.active);
+    root.classList.toggle('tumbling',ragdoll.active);
+    recover.hidden=!ragdoll.active||!!ragdoll.blend;
+    if(!recover.hidden)recover.textContent=matchMedia('(pointer:coarse),(max-width:760px)').matches?'Hold UP to recover':'Hold Space to recover';
+    if(result){end(result);return;}
+    const {index,free,bank,boost,roll,rollDirection,lift,brake}=pilot;
+    drive=pilot.drive;
+    groundUI(pilot.grounded);
+    const waterState=pilot.submerged?'SUBMERGED':pilot.diving?'WATERLINE':pilot.skim>.66?'SKIMMING':'';
+    const status=rescue.game.active?'HARBOR RESCUE':ragdoll.active?(ragdoll.blend?'RECOVERING':ragdoll.wet?'IN WATER':'TUMBLING'):free?(pilot.jumping?'JUMP':pilot.crouch>.5?'CROUCH':pilot.brake?'BRAKING':pilot.reverse>.6?'REVERSE':waterState)||(pilot.grounded?(pilot.speed<.15?'ON FOOT':pilot.jog>.48?'RUNNING':'WALKING'):pilot.supersonic?'SUPERSONIC':sea.userData.district(pos)):index+' / 10';
+    if(gates.textContent!==status)gates.textContent=status;
+    if(time-readoutTime>.075||!speed.textContent){
+      readoutTime=time;
+      const height=pilot.submerged?Math.max(0,pilot.wave-pos.y).toFixed(1)+' M DEEP':Math.round(pos.y)+' M';
+      speed.textContent=Math.round(pilot.speed*3.6)+' KM/H  ·  '+height;
+      timer.textContent=free?(pilot.distance/1000).toFixed(2)+' km'+(rate&&wide?' · '+rate+' FPS':''):(85-pilot.elapsed).toFixed(1)+' s';
     }
-    elapsed+=dt;
-    if(elapsed>=85){end(false);return;}
-    drive=damp(drive,clamp(-vel.z/34,0,1),4.3,dt);
-    bank=damp(bank,strafe,5,dt);
-    gates.textContent=idx+' / 10';
-    speed.textContent=Math.round(vel.length()*3.6)+' KM/H  ·  '+Math.round(pos.y)+' M';
-    timer.textContent=(85-elapsed).toFixed(1)+' s';
-    const lateral=Math.abs(aim.x)>3.5?(aim.x<0?'◀  ':'▶  '):'';
-    const vertical=Math.abs(aim.y)>3.5?(aim.y<0?'▼  ':'▲  '):'';
-    marker.textContent=lateral+vertical+(-aim.z<14 && error>7?'Align with gate':Math.max(0,Math.round(-aim.z))+' m');
-    hero.rotation.set(1.07*drive-.18*vel.y/14,Math.PI,-bank*.38,'YZX');
-    desired.copy(pos).add(V(-.32*bank,1.16+.55*drive,(camera.aspect<.8 ? 5.4 : 4.46)+.85*drive));
-    camera.position.lerp(desired,1-Math.exp(-11*dt));
-    focus.copy(pos).add(V(.57*bank,(camera.aspect<.8 ? .42 : .61)+.14*drive,-1.3));
+    if(!free){
+      aim.subVectors(rings[index].position,pos);
+      const lateral=Math.abs(aim.x)>3.5?(aim.x<0?'◀  ':'▶  '):'';
+      const vertical=Math.abs(aim.y)>3.5?(aim.y<0?'▼  ':'▲  '):'';
+      marker.textContent=lateral+vertical+(-aim.z<14 && Math.hypot(aim.x,aim.y)>7?'Align with gate':Math.max(0,Math.round(-aim.z))+' m');
+    }
+    const spin=roll*roll*(3-2*roll)*tau*rollDirection;
+    // The whole body pitches forward in thrust. Banking is applied after pitch,
+    // around the direction of travel, keeping the helmet above the shoulders.
+    const aero=T.MathUtils.smoothstep(pilot.speed,65,430);
+    const lean=(-pilot.reverse*.42+drive*(1.405+.115*boost)-.33*lift-(brake?.28:0)+.045*pilot.acceleration)*(1-pilot.touch);
+    const align=T.MathUtils.smoothstep(pilot.elapsed,0,.48);
+    hero.rotation.set(lean*align,Math.PI+pilot.yaw-(free?0:bank*.21)+turnIn*(1-align),spin+pilot.strafe*.39*(1-pilot.touch)+bank*(.29+.565*drive+.085*aero),'YZX');
+    root.classList.toggle('overdrive',boost>.54);
+    const level=ragdoll.active?0:pilot.grounded?Math.min(1,pilot.speed/4.25):(.08+Math.min(.92,drive*.57+boost*.29+Math.abs(lift)*.1));
+    meter.parentElement.style.setProperty('--throttle',level.toFixed(2));
+    yaw=damp(yaw,pilot.yaw,pilot.grounded?12:8.7,dt);
+    const s=Math.sin(yaw+view.yaw),c=Math.cos(yaw+view.yaw);
+    const narrow=camera.aspect<.8;
+    sway=damp(sway,bank,6,dt);climb=damp(climb,lift,5.4,dt);
+    const launchBlend=footStart?0:Math.exp(-pilot.elapsed*4);
+    const gap=(narrow?5.86:4.6)+.04*drive+.28*boost-.64*launchBlend+.4*pilot.acceleration-.23*aero;
+    const shake=reduced?0:pilot.hit*.138+boost*.014+pilot.burst**4*.09+pilot.impact*.071+(pilot.combat?.kick||0)*.037;
+    // Smooth relative to the pilot. A world-space camera lag would change
+    // distance with frame rate and could put the camera inside the suit at boost.
+    const shoulder=(narrow?.22:1.07)*drive-sway*.61+launchBlend*.68+pilot.touch*(narrow?.12:.42);
+    const radius=gap*Math.cos(view.pitch)+ragdoll.weight*1.6;
+    const height=1.02+.89*drive-climb*.57-.62*launchBlend-.32*pilot.touch-.26*aero;
+    offset.set(s*radius+c*shoulder,height-gap*Math.sin(view.pitch)+ragdoll.weight*.85,c*radius-s*shoulder);
+    // Pull in close if a tower is between the pilot and chase camera.
+    if(free&&offset.y<0){
+      // Preserve orbit distance when looking up from the street or water.
+      const floor=sea.userData.floor(pos);
+      const minimum=floor?floor+.27:pilot.submerged?ground(pos.x,pos.z)+.32:.48;
+      offset.y=Math.max(offset.y,minimum-pos.y);
+    }
+    if(pilot.submerged)offset.y=Math.min(offset.y,-.42-pos.y);
+    if(free)for(let i=1;i<=7;i++){
+      relative.copy(pos).addScaledVector(offset,i/7);
+      if(sea.userData.contact(relative,.13)){
+        offset.multiplyScalar(Math.max(.28,(i-1)/7));break;
+      }
+    }
+    camera.position.copy(pos).add(offset);
+    camera.position.x+=Math.sin(time*84)*shake;
+    camera.position.y+=Math.cos(time*97)*shake;
+    if(pilot.submerged){
+      const bed=ground(camera.position.x,camera.position.z);
+      camera.position.y=clamp(camera.position.y,bed+.32,-.39);
+    }else camera.position.y=Math.max(.52,camera.position.y);
+    const horizon=(narrow?.16:.39)+climb*.4-.2*launchBlend+Math.sin(view.pitch)*1.76;
+    focus.set(pos.x-s*1.76+c*bank*.49,pos.y+horizon,pos.z-c*1.76-s*bank*.49);
     camera.lookAt(focus);
-    camera.rotateZ(-bank*.046);
-    camera.fov=damp(camera.fov,54+drive*(boost?13:5),3,dt);
+    camera.rotateZ(-sway*(reduced?.045:.16)-.052*Math.sin(spin));
+    camera.fov=damp(camera.fov,52+drive*8+boost*10+(reduced?3:13)*aero+(reduced?0:4.2)*pilot.acceleration,4.6,dt);
     camera.updateProjectionMatrix();
   }
   function render(now) {
     if (signal.aborted) return;
     const dt=last===null?0:Math.min(.1,(now-last)/1000);
     last=now;
-    if (!document.hidden) {
-      if (Math.abs(camera.aspect-root.clientWidth/root.clientHeight)>.001) resize();
-      time+=dt;
-      if(run)step(dt);
-      if(!run) {
-        const portrait=camera.aspect<.8;
-        camera.fov=48;camera.updateProjectionMatrix();
-        const theta=.44+.45*Math.sin(time*.48);
-        hero.rotation.set(.02,theta,0);
-        pos.set(0,38,0);drive=bank=0;vel.set(0,0,0);
-        camera.position.set(0,37.85,portrait?5.55:3.65);
-        camera.lookAt(portrait?V(0,37.12,0):V(-.59*Math.min(2,camera.aspect),38,0));
+    if(document.hidden)return;
+    if(dt>0){
+      if(!measuredAt)measuredAt=now;
+      frames++;
+      if(now-measuredAt>700){
+        rate=Math.round(frames*1000/(now-measuredAt));
+        frames=0;measuredAt=now;
       }
-      hero.position.copy(pos);
-      hero.position.y+=.058*Math.sin(time*2.2);
-      pose(time,drive,bank,vel.y/14);
-      rings.forEach((ring,i)=>{
-        ring.visible=run && i>=idx && i<idx+4;
-        ring.rotation.z=time*.28*(i%2?-1:1);
-      });
-      sea.material.uniforms.t.value=time;
-      renderer.render(scene,camera);
+      average+=.08*(dt*1000-average);
+      if(++samples>=(average>28?16:40)){
+        samples=0;
+        const next=clamp(quality+(average>19?-.0875:average<13.9?.05:0),.6,1);
+        if(next!==quality){quality=next;resize();}
+      }
     }
-    frame=requestAnimationFrame(render);
+    // Resize events handle the viewport. Keep the frame loop free of forced DOM layout.
+    time+=dt;
+    if(run)step(dt);
+    if(!run) {
+      const portrait=camera.aspect<.8;
+      camera.fov=48;camera.updateProjectionMatrix();
+      hero.rotation.set(.025,.37+.46*Math.sin(time*.52),Math.sin(time*1.4)*.02);
+      pos.set(0,38,0);yaw=drive=0;
+      const dolly=reduced?0:Math.exp(-time*2.45);
+      camera.position.set(dolly*.34,37.83+dolly*.78,(portrait?5.65:3.78)+dolly*1.46);
+      camera.lookAt(portrait?V(0,37.12,0):V(-.61*Math.min(2,camera.aspect),38,0));
+    }
+    contact.visible=pilot.touch>.015;
+    if(contact.visible){
+      contact.position.set(pos.x,sea.userData.floor(pos)+.027,pos.z);
+      contact.material.opacity=pilot.touch*.76;
+      contact.rotation.z=pilot.yaw;
+    }
+    settings.suitMaterial.emissiveIntensity=2.19+.16*Math.sin(time*2.2)+.64*pilot.boost+(pilot.combat?.kick||0)*3.2;
+    hero.position.copy(pos);
+    hero.position.y+=.037*Math.sin(time*2.2)*(1-drive)*(1-pilot.touch)-pilot.impact*.21;
+    const thrust=rig.update(dt,time,{...pilot,run,floor:sea.userData.floor,brace:radio.brace,lookYaw:view.yaw,lookPitch:view.pitch,ragdoll},camera);
+    rescue.draw(dt,pilot,camera,time);
+    surfaceFX(time,dt,pilot,camera,sea.userData.floor);
+    effects.update(dt);
+    water.update(dt,pilot,run&&pilot.free,ragdoll.active);
+    city.update(time,pilot,camera);
+    const listener=sea.userData.update(time,camera,pilot,average>21);
+    engine({...listener,water:pilot.water,spray:water.pressure,talking:voice.talking?.(),touch:Math.max(pilot.touch,ragdoll.weight),altitude:pos.y,shore:Math.abs(Math.abs(pos.x)-47),running:run,thrust,speed:pilot.speed,lift:pilot.lift,bank:pilot.bank,boost:pilot.boost>.58,brake:pilot.brake});
+    rings.forEach((ring,i)=>{
+      ring.visible=run && !pilot.free && i>=pilot.index && i<pilot.index+4;
+      ring.rotation.z=time*.28*(i%2?-1:1);
+    });
+    renderer.render(scene,camera);
+    if(!ragdoll.active)composite(time,camera,pilot,thrust,water.burst);
   }
+  await new Promise(done=>requestAnimationFrame(done));
+  if(signal.aborted)return;
   render(performance.now());
-  launch.disabled=false;
+  // Keep the loading surface up until the GPU finishes the first scene.
+  const gl=renderer.getContext(), fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+  gl.flush();
+  if(fence){
+    while(!signal.aborted && gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED)
+      await new Promise(done=>requestAnimationFrame(done));
+    if(signal.aborted)return;
+    gl.deleteSync(fence);
+  }
+  last=null;
+  stage(5,'Ready for flight');
+  boot.hidden=true;
+  renderer.setAnimationLoop(render);
+  launch.disabled=freeButton.disabled=walkButton.disabled=rescueButton.disabled=false;
 }

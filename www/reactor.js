@@ -1,7 +1,7 @@
 // XC sound engine. One graph per Electron renderer. The analyser is input-only.
 window.createXCReactor = function (stage, choice, save, initial = {}, saveMix = () => {}) {
   if (window.XCAudio) return window.XCAudio;
-  const mix = { master: 92, arc: 64, air: 58, ui: 65, notify: 68, voice: 100, mute: false };
+  const mix = { master: 92, arc: 64, air: 58, ui: 65, notify: 68, voice: 100, jets: 68, mute: false };
   for (const key of Object.keys(mix)) {
     if (key === 'mute') mix.mute = initial?.mute === true;
     else if (Number.isFinite(initial?.[key])) mix[key] = Math.min(100, Math.max(0,initial[key]));
@@ -85,6 +85,19 @@ window.createXCReactor = function (stage, choice, save, initial = {}, saveMix = 
         arc(178,722,4.1,.037,3.19);
         arc(220,3800,4.1,.13,3.4,0,5);
         break;
+      case 'core':
+        arc(106,44,1.55,.35,.032);
+        arc(2700,390,.67,.19,.017,0,3.8);
+        arc(260,521,1.86,.048,.41,.07);
+        arc(508,1049,1.93,.019,.66,.1);
+        break;
+      case 'seal':
+        arc(190,52,.72,.24,.023);
+        arc(1800,188,.54,.31,.055,.03,1.2);
+        arc(4700,1410,.124,.24,.004,.49,2.1);
+        arc(118,48,.43,.32,.006,.51);
+        arc(406,1710,1.28,.085,.73,.04,5);
+        break;
       case 'ready':
         arc(89,48,.95,.27,.012);
         bell(552,554,.47,.078,.014);
@@ -108,7 +121,33 @@ window.createXCReactor = function (stage, choice, save, initial = {}, saveMix = 
       case 'thinking': arc(53,82,1.8,.19,1.01); arc(480,1900,1.61,.095,.46,0,5); break;
       case 'speak': bell(613,615,.21,.036,.006); bell(922,922,.16,.019,.006,.025); break;
       case 'notify': bell(782,783,.4,.055); bell(1174,1174,.6,.041,.013,.094); break;
-      case 'launch': ui(58,134,1.01,.29,.07); ui(248,1680,.94,.35,.21,0,.9); break;
+      case 'launch': tone(name,'jets',58,134,1.01,.29,.07); tone(name,'jets',248,1680,.94,.35,.21,0,.9); break;
+      case 'boost': tone(name,'jets',158,36,.78,.33,.014); tone(name,'jets',510,3800,.65,.34,.056,0,1.1); break;
+      case 'brake': tone(name,'jets',530,106,.44,.084,.024); tone(name,'jets',1800,240,.52,.22,.034,0,.74); break;
+      case 'roll': tone(name,'jets',284,645,.54,.056,.24); tone(name,'jets',480,2430,.68,.21,.28,0,1); break;
+      case 'sonic':
+        tone(name,'jets',1640,105,.22,.5,.003,0,.59);
+        tone(name,'jets',118,28,.96,.41,.009);
+        tone(name,'jets',430,44,1.5,.48,.064,.11,.65);break;
+      case 'footstep':
+        tone(name,'jets',124,53,.135,.135,.004);
+        tone(name,'jets',1290,242,.095,.129,.004,0,.84);
+        tone(name,'jets',2600,960,.065,.048,.003,.028,1.8);break;
+      case 'touchdown':
+        tone(name,'jets',143,42,.31,.24,.005);
+        tone(name,'jets',830,122,.25,.27,.014,0,.93);break;
+      case 'splash':
+        tone(name,'jets',142,32,.58,.33,.009);
+        tone(name,'jets',580,2600,.49,.4,.034,0,.64);
+        tone(name,'jets',2700,434,1.22,.36,.089,.13,.76);break;
+      case 'branch':
+        tone(name,'jets',830,139,.18,.41,.003,0,.72);
+        tone(name,'jets',3800,540,.49,.23,.016,.04,1.03);break;
+      case 'bounce': tone(name,'jets',532,69,.25,.22,.004,0,.67);break;
+      case 'breach':
+        tone(name,'jets',170,810,.3,.21,.018,0,.63);
+        tone(name,'jets',1860,620,.76,.29,.032,.04,.82);break;
+      case 'impact': tone(name,'jets',107,36,.46,.27,.003); tone(name,'jets',1800,80,.29,.39,.008,0,.82); break;
       case 'gate': bell(413,622,.43,.075,.033); bell(1246,1246,.31,.023,.015,.08); break;
       case 'shutdown':
         arc(161,36,.88,.27,.038);
@@ -130,8 +169,10 @@ window.createXCReactor = function (stage, choice, save, initial = {}, saveMix = 
   }
   function update() {
     if (!ctx || shutting) return;
-    const mode = stage.dataset.mode, game = flight(), hidden = document.hidden;
-    const hud = !game && document.body.dataset.screen === 'voice';
+    const mode = stage.dataset.mode, game = flight();
+    const tray = document.body.classList?.contains('in-tray');
+    const hidden = !window.xcDesktop && (document.hidden || tray) && !document.body.classList?.contains('tray-voice');
+    const hud = !document.hidden && !tray && !game && document.body.dataset.screen === 'voice';
     const duck = mode === 'speaking' ? .068 : mode === 'listening' ? .097 : 1;
     target(main.gain,hidden ? 0 : output(),.012);
     for (const name of Object.keys(buses)) {
@@ -170,6 +211,8 @@ window.createXCReactor = function (stage, choice, save, initial = {}, saveMix = 
     event, modulate, shutdown, update,
     get context(){return ctx;},
     get voiceBus(){return buses.voice;},
+    get jetsBus(){return buses.jets;},
+    get noiseBuffer(){return noise;},
     get voiceVolume(){return output()*mix.voice/100;},
     get levels(){return {...mix};}
   };
@@ -194,7 +237,7 @@ window.createXCReactor = function (stage, choice, save, initial = {}, saveMix = 
   try {
     ctx = new AudioContext({latencyHint:'interactive'});
     main = gain(ctx.destination);
-    for (const key of ['arc','air','ui','notify','voice']) buses[key]=gain(main);
+    for (const key of ['arc','air','ui','notify','voice','jets']) buses[key]=gain(main);
     bed=gain(buses.air,.12);
     const hum=gain(bed,.62);
     rotor=ctx.createOscillator();

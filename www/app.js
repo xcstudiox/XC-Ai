@@ -3,7 +3,7 @@
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const PREFS_KEY = "xec.preferences.v1";
   const CHAT_KEY = "xec.conversation.v1";
-  const defaultPrefs = { callName: "boss", voice: "device:default", rate: 1, size: "large", motion: "full", reactorSound:"quiet" };
+  const defaultPrefs = { callName: "sir", voice: "device:default", rate: 1, size: "large", motion: "full", reactorSound:"quiet" };
   const load = (key, fallback) => {
     try {
       const value = window.xcDesktop?.readState?.(key) ?? localStorage.getItem(key);
@@ -29,6 +29,14 @@
   if (!Object.hasOwn(ai.providers, preferences.provider)) preferences.provider = "gemini";
   let connectionFailed = false, recordings, lastCaption = "";
   let view = "assistant", started = false, detecting = false;
+  let inTray = !!window.xcDesktop?.trayLaunch, trayVoice = false;
+  let firstReveal = inTray;
+  const canTalk = () => !!window.xcDesktop || !document.hidden;
+  let lastTrayState="", recordingSample=false,privateSpeech=false;
+  function reportTray(){
+    const state=speaking?"speaking":detecting?"hearing":isListening||recordingSample?"mic":isThinking?"thinking":"idle";
+    if(state!==lastTrayState){lastTrayState=state;window.xcDesktop?.voiceStatus?.(state);}
+  }
   let lastVoiceWarning = 0;
   let micError = "", noSignal = false, heardText = "", spokenPhrase = "";
   let startupConnection;
@@ -52,7 +60,13 @@
   let pendingSave = 0, receivedAtBoot = false;
   let voiceInput = null;
   let speechQueue = [];
-  let speaking = false;
+  let speaking = false, replyStarted = false;
+  const protectedReply = () => replyStarted && preferences.interrupt !== true;
+  function releaseReply() {
+    if (!replyStarted) return;
+    replyStarted = false;
+    if (voiceInput && !voiceInput.active) scheduleListening(0);
+  }
   let speechGeneration = 0;
   let isListening = false;
   let handsFree = preferences.autoListen !== false;
@@ -78,7 +92,7 @@
   };
 
   function humanName() {
-    return preferences.callName.trim() || "boss";
+    return preferences.callName.trim() || "sir";
   }
 
   function greetingForHour(hour) {
@@ -89,7 +103,7 @@
   }
 
   function formatTime(date = new Date()) {
-    return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date);
+    return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hour12:true }).format(date);
   }
 
   function updateClock() {
@@ -126,7 +140,7 @@
 
   function messageTime(iso) {
     const date = new Date(iso || Date.now());
-    return Number.isNaN(date.getTime()) ? formatTime() : new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date);
+    return Number.isNaN(date.getTime()) ? formatTime() : new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hour12:true }).format(date);
   }
 
   function renderMessage(message) {
@@ -218,17 +232,33 @@
     }
   }
 
+  function online() {
+    return ai.ready && !ai.unavailable && navigator.onLine !== false;
+  }
+  let quietTimer, resting = false;
+  function markActivity() {
+    resting = false;
+    clearTimeout(quietTimer);
+    quietTimer = window.setTimeout(() => {
+      resting = true;
+      if (!detecting && !speaking && !isThinking) setMode("idle");
+    }, 60_000);
+  }
+
   function setMode(mode) {
+    if (mode === "idle") mode = resting ? "resting" : online() ? "idle" : "offline";
     els.orbStage.dataset.mode = mode;
     const states = {
       idle: ["STANDING BY", "Ready when you are"],
+      offline: ai.ready ? ["AI UNAVAILABLE", "Local commands ready · Ask again to retry"] : ["LOCAL ONLY", "AI disconnected · Device commands available"],
+      resting: ["IDLE", !online() ? "AI disconnected · Local mode" : handsFree && !micError ? "Listening for your voice" : "Microphone paused"],
       listening: ["LISTENING", "I’m listening"],
       thinking: ["THINKING", heardText || "Processing your question…"],
       speaking: ["SPEAKING", spokenPhrase || (isListening ? "Speak to interrupt" : "Speaking")]
     };
     const [status, caption] = states[mode] || states.idle;
     if (els.voiceStatus.textContent !== status) els.voiceStatus.textContent = status;
-    els.orbCaption.textContent = mode === "idle" && lastCaption ? lastCaption : caption;
+    els.orbCaption.textContent = (mode === "idle" || mode === "offline") && lastCaption ? lastCaption : caption;
   }
 
   function showToast(text) {
@@ -239,33 +269,111 @@
     toastTimeout = window.setTimeout(() => els.toast.classList.remove("visible"), 3100);
   }
 
+  const slotPicker=$("#key-slot"),keyInputs=$("#key-inputs"),addKey=$("#add-key");
+  const keyFields=()=>$$("input",keyInputs);
+  const enteredKeys=()=>keyFields().map(field=>field.value.trim()).filter(Boolean).join("\n");
+  let savedCount=0, selectedSlot=0, listVersion=0, confirmRemoval=0, confirmTimer;
+  function cancelRemoval(){
+    clearTimeout(confirmTimer);
+    confirmRemoval=0;
+    els.removeKey.textContent="Remove";
+  }
+  function refreshKeyActions(){
+    const fields=keyFields();
+    const count=fields.filter(field=>field.value.trim()).length;
+    fields.forEach((field,index)=>{
+      field.placeholder=savedCount ? "Paste another key" : "Paste your API key";
+      field.setAttribute("aria-label",ai.providers[els.provider.value].variable+" entry "+(index+1));
+    });
+    const full=savedCount>=10;
+    keyInputs.hidden=$("#api-key-label").hidden=full;
+    addKey.hidden=savedCount+fields.length>=10;
+    slotPicker.disabled=els.testKey.disabled || count>0;
+    els.removeKey.disabled=slotPicker.disabled || !slotPicker.value;
+    els.testKey.textContent=count>1 ? "Test & add "+count+" keys" :
+      count && savedCount ? "Test & add key" : !count && savedCount ? "Test & use selected" : "Test & use key";
+    const provider=els.provider.value;
+    const alias=provider==="anthropic" ? "CLAUDE_API_KEY also works. " : provider==="grok" ? "XAI_API_KEY also works. " : "";
+    $("#api-key-help").textContent=full ? "All 10 slots are full. Select a key to use or remove it." :
+      savedCount===9 ? alias+"One slot left. Testing a new key makes it active." :
+      alias+"Paste one key per line, up to "+(10-savedCount)+". Each key gets a short test request. The first new key becomes active.";
+  }
+  function clearKeyFields(){
+    els.key.value="";
+    $$(".extra-key",keyInputs).forEach(row=>row.remove());
+    cancelRemoval();
+    refreshKeyActions();
+  }
+  function appendKeyField(){
+    if (savedCount+keyFields().length>=10) return;
+    const row=document.createElement("div"),field=els.key.cloneNode(false),remove=document.createElement("button");
+    row.className="key-row extra-key";
+    field.removeAttribute("id");field.removeAttribute("name");field.value="";
+    remove.type="button";remove.className="clear-button";remove.textContent="×";
+    remove.setAttribute("aria-label","Remove this new entry");
+    remove.addEventListener("click",()=>{row.remove();refreshKeyActions();});
+    row.append(field,remove);keyInputs.append(row);
+    refreshKeyActions();
+    return field;
+  }
+  async function loadSavedKeys(){
+    const revision=++listVersion,provider=els.provider.value;
+    cancelRemoval();
+    try {
+      const {entries,selected,limit}=await ai.keyInfo(provider);
+      if(revision!==listVersion || els.provider.value!==provider)return;
+      savedCount=entries.length;
+      selectedSlot=selected;
+      $("#saved-keys").hidden=!savedCount;
+      $("#key-count").textContent=savedCount+" / "+limit;
+      slotPicker.replaceChildren();
+      if(!selected && entries.length)slotPicker.add(new Option("Choose a saved key","",true,true));
+      for(const {slot,suffix} of entries){
+        const label=slot+" · ••"+suffix+(selected===slot ? (provider===ai.provider?" · Active":" · Default"):"");
+        const option=new Option(label,String(slot),false,slot===selected);
+        option.setAttribute("aria-label","Key "+label);
+        slotPicker.add(option);
+      }
+      refreshKeyActions();
+    } catch {
+      if(revision===listVersion)els.settingsServiceCopy.textContent="Couldn’t read this provider’s saved keys.";
+    }
+  }
+  function lockKeys(lock){
+    els.testKey.disabled=els.provider.disabled=addKey.disabled=lock;
+    for(const field of $$("input,button",keyInputs))field.disabled=lock;
+    refreshKeyActions();
+  }
   function setServiceState(detail = "") {
     const selected = els.provider.value;
-    const { title, variable } = ai.providers[selected];
+    const { variable } = ai.providers[selected];
     const active = ai.provider === selected;
-    els.serviceDot.className = "status-dot " + (ai.ready ? "online" : "offline");
-    els.settingsServiceDot.className = "status-dot " + (active ? "online" : "offline");
-    els.serviceState.textContent = ai.ready ? ai.title + " ready" : "Connect AI";
-    els.serviceCaption.textContent = ai.ready ? "Connected" : "Open Settings";
-    els.settingsServiceCopy.textContent = detail || (active ? "Connected to " + ai.model :
+    const connected = online();
+    els.serviceDot.className = "status-dot " + (connected ? "online" : "offline");
+    els.settingsServiceDot.className = "status-dot " + (active && connected ? "online" : "offline");
+    els.serviceState.textContent = connected ? ai.title + " ready" : ai.ready ? "AI unavailable" : "Connect AI";
+    els.serviceCaption.textContent = connected ? "Connected" : "Open Settings";
+    els.settingsServiceCopy.textContent = detail || (active && !connected ? "Provider unavailable. Ask again to retry or test your key." : active ? "Connected to " + ai.model :
       ai.ready ? ai.title + " is active. Test a key to switch." : "Enter your key to connect.");
     $("#api-key-label").textContent = variable;
-    $("#api-key-help").textContent = (selected === "anthropic" ? "CLAUDE_API_KEY also works. " : "") +
-      "Paste your " + title + " key, or leave blank to use a saved one. The test sends a short request.";
     els.key.name = variable;
-    els.key.placeholder = active ? "Replace key" : "Paste your key";
-    els.removeKey.hidden = !ai.persistent && !active;
+    refreshKeyActions();
     $("#setup-link").hidden = ai.ready;
+    if (!detecting && !speaking && !isThinking) setMode("idle");
     updateMicControl();
   }
 
   async function checkService(value = "", test = false) {
-    if (els.testKey.disabled) return false;
+    if (els.testKey.disabled || voiceCheck || $("#speech-test").disabled) return false;
     const provider = els.provider.value;
-    els.testKey.disabled = els.removeKey.disabled = els.provider.disabled = els.key.disabled = true;
+    const slot=test && slotPicker.value ? Number(slotPicker.value) : undefined;
+    cancelRemoval();
+    lockKeys(true);
     els.settingsServiceCopy.textContent = "Checking " + ai.providers[provider].title + "…";
     try {
-      const models = await ai.connect(value, test, provider);
+      const models = await ai.connect(value, test, provider, slot, (index,total)=>{
+        if(total>1)els.settingsServiceCopy.textContent="Testing key "+index+" of "+total+"…";
+      });
       if (!models) {
         setServiceState(test ? "No saved key. Paste your key first." : "");
         return false;
@@ -273,7 +381,7 @@
       connectionFailed = false;
       preferences.provider = provider;
       if (test) persist(PREFS_KEY, preferences);
-      els.key.value = "";
+      clearKeyFields();
       setServiceState(test ? "Test reply received · " + models.chat + (ai.persistent ? "" : " · This session only") : "");
       if (micError.startsWith("Device recognition")) micError = "";
       if (window.xcAndroid && voiceInput.active && !detecting) voiceInput.cancel();
@@ -287,7 +395,8 @@
       els.settingsServiceDot.className = "status-dot offline";
       return false;
     } finally {
-      els.testKey.disabled = els.removeKey.disabled = els.provider.disabled = els.key.disabled = false;
+      await loadSavedKeys();
+      lockKeys(false);
     }
   }
 
@@ -296,12 +405,93 @@
     return window.speechSynthesis.getVoices();
   }
 
+  let voiceCheck;
+  const voiceService = () => els.voiceChoice.value.startsWith("cloud:") ? els.voiceChoice.value.slice(6) : "";
+  const voiceId = name => preferences.voiceIds?.[name] || "";
+  function resetVoiceForm() {
+    voiceCheck?.abort();
+    voiceCheck = null;
+    $("#speech-key").value = "";
+    $("#speech-status").textContent = "";
+    $("#speech-id").value = voiceId(voiceService());
+    lockVoiceForm(false);
+  }
+  function lockVoiceForm(lock) {
+    for (const el of [els.voiceChoice,$("#speech-key"),$("#speech-id"),$("#speech-test"),$("#speech-remove")])
+      el.disabled = lock;
+  }
+  async function testSpeechKey() {
+    const provider = voiceService();
+    if (!provider || voiceCheck || els.testKey.disabled) return false;
+    const id = $("#speech-id").value.trim();
+    const status = $("#speech-status");
+    const context = window.xcNeuralSpeech.unlock();
+    if (!context) { status.textContent = "Audio is unavailable on this device."; return false; }
+    const request = voiceCheck = new AbortController();
+    lockVoiceForm(true);
+    stopSpeech();
+    status.textContent = "Checking voice…";
+    try {
+      const sample = await ai.testVoice(provider,$("#speech-key").value.trim(),id,
+        request.signal,bytes=>context.decodeAudioData(bytes));
+      if (request.signal.aborted) return false;
+      preferences.voiceIds = {...preferences.voiceIds,[provider]:id};
+      preferences.voice = els.voiceChoice.value;
+      preferences.voiceSelected = true;
+      preferences.rate = Number(els.voiceRate.value) || 1;
+      persist(PREFS_KEY,preferences);
+      $("#speech-key").value = "";
+      if(provider===els.provider.value) await loadSavedKeys();
+      status.textContent = ai.speechProviders[provider].title + " voice ready." +
+        (ai.persistent ? "" : " Key available for this session only.");
+      window.xcNeuralSpeech.preview(sample, preferences.rate);
+      return true;
+    } catch (err) {
+      if (!request.signal.aborted) status.textContent = err.name === "TimeoutError" ? "Voice request timed out." :
+        err.name === "EncodingError" ? "Voice service returned unreadable audio." : err.message;
+      return false;
+    } finally {
+      if (voiceCheck === request) { voiceCheck = null; lockVoiceForm(false); }
+    }
+  }
+  async function removeSpeechKey() {
+    const provider = voiceService();
+    if (!provider || voiceCheck || els.testKey.disabled) return;
+    lockVoiceForm(true);
+    stopSpeech();
+    try {
+      await ai.forget(provider);
+      if(provider===els.provider.value) await loadSavedKeys();
+      if (preferences.voice === "cloud:" + provider) {
+        preferences.voice = "device:default";
+        persist(PREFS_KEY,preferences);
+      }
+      $("#speech-key").value = "";
+      $("#speech-status").textContent = "Saved key removed. Environment keys remain available.";
+      setServiceState();
+    } catch (error) { $("#speech-status").textContent = error.message; }
+    finally { lockVoiceForm(false); }
+  }
   function updateVoiceSettings() {
+    const service = voiceService();
+    const info = ai.speechProviders[service];
+    $("#cloud-voice").hidden = !info;
+    if (info) {
+      $("#speech-key-label").textContent = info.variable;
+      $("#speech-key").name = info.variable;
+      $("#speech-id").placeholder = info.voice || "Default Fish Audio voice";
+      $("#speech-details").textContent = service === "grok" ?
+        "Uses the selected Grok key. Removing it disconnects Grok chat and leaves your other keys saved." :
+        service === "fish" ? "FISH_API_KEY also works. Use the 32-character voice ID to choose a specific voice." :
+        "Use an ElevenLabs voice ID or leave it blank for the preset voice.";
+    }
     const recorded = els.voiceChoice.value === "recordings";
     $("#recording-settings").hidden = !recorded && els.voiceChoice.value !== "device:default";
     els.voiceRate.hidden = recorded;
     $(".slider-row").hidden = recorded;
-    $("#voice-help").textContent = recorded
+    $("#voice-help").textContent = info
+      ? "The test sends a short sample. When selected, " + info.title + " receives the text XC speaks. API charges may apply."
+      : recorded
       ? "Only your recordings play. Other answers appear on the orb and in Chat."
       : els.voiceChoice.value === "device:default"
         ? "XC plays your matching recordings first and speaks new answers with the device’s built-in synthesizer."
@@ -310,6 +500,7 @@
 
   function populateVoices() {
     const voices = window.xcAndroid ? [] : getAvailableVoices();
+    const selected = view === "settings" ? els.voiceChoice.value : "";
     els.voiceChoice.replaceChildren(
       new Option("Fast device voice · Synthesized", "device:default"),
       new Option("My recordings only", "recordings")
@@ -318,9 +509,11 @@
       els.voiceChoice.add(new Option("Gemini · Charon (AI)", "gemini:Charon"));
       els.voiceChoice.add(new Option("Gemini · Kore (AI)", "gemini:Kore"));
     }
+    for (const [name,service] of Object.entries(ai.speechProviders))
+      els.voiceChoice.add(new Option(service.title + " · Cloud voice", "cloud:" + name));
     for (const voice of voices) els.voiceChoice.add(new Option(voice.name + " · " + voice.lang + " (synthesized)", voice.voiceURI));
     if (![...els.voiceChoice.options].some(option => option.value === preferences.voice)) preferences.voice = "device:default";
-    els.voiceChoice.value = preferences.voice;
+    els.voiceChoice.value = selected && [...els.voiceChoice.options].some(v=>v.value===selected) ? selected : preferences.voice;
     updateVoiceSettings();
   }
 
@@ -331,6 +524,7 @@
     recordings?.stop();
     speechQueue = [];
     speaking = false;
+    releaseReply();
     spokenPhrase = "";
     window.xcNeuralSpeech?.stop();
     window.__xcNativeSpeechDone = null;
@@ -344,18 +538,21 @@
   }
 
   function refreshMode() {
+    if (!speaking && !isThinking && !speechQueue.length) {releaseReply();privateSpeech=false;}
+    reportTray();
     setMode(detecting ? "listening" : speaking ? "speaking" : isThinking ? "thinking" : "idle");
     updateMicControl();
   }
 
   function nextSpeech() {
     if (speaking) return;
-    if (!speechQueue.length || detecting || document.hidden) { refreshMode(); return; }
+    if (!speechQueue.length || detecting || !canTalk()) { refreshMode(); return; }
     const text = speechQueue.shift();
     const generation = speechGeneration;
     window.XCAudio?.event("speak");
-    speaking = true;
-    spokenPhrase = text === "@greeting" ? "" : text;
+    speaking = replyStarted = true;
+    if (protectedReply() && voiceInput?.nativeActive) voiceInput.cancel();
+    spokenPhrase = text === "@greeting" ? lastCaption : text;
     refreshMode();
     let completed = false;
     const done = () => {
@@ -371,23 +568,24 @@
       if (!recordings.play(text, done)) done();
       return;
     }
+    const cloud = preferences.voice.startsWith("cloud:") && preferences.voice.slice(6);
     const voice = /^gemini:(Charon|Kore)$/.exec(preferences.voice)?.[1];
     const fallback = () => {
       if (generation !== speechGeneration) return;
-      if (voice && ai.ready && Date.now() - lastVoiceWarning > 60000) {
+      if (!privateSpeech && (cloud || voice && ai.ready) && Date.now() - lastVoiceWarning > 60000) {
         lastVoiceWarning = Date.now();
-        showToast("Gemini speech unavailable. Using your device voice.");
+        showToast((ai.speechProviders[cloud]?.title || "Gemini") + " speech unavailable. Using your device voice.");
       }
       speakWithDevice(text, done);
     };
-    if (voice && ai.hasSpeech) {
-      window.xcNeuralSpeech.play(text, voice, Number(preferences.rate) || .96)
+    if (!privateSpeech && (cloud || voice && ai.hasSpeech)) {
+      window.xcNeuralSpeech.play(text, cloud ? preferences.voice : voice, Number(preferences.rate) || .96, voiceId(cloud))
         .then(played => played ? done() : fallback(), fallback);
     } else fallback();
   }
 
   function mayListen() {
-    return started && handsFree && !document.hidden && view === "assistant" && !notes?.active && !flying && !shuttingDown;
+    return started && handsFree && !protectedReply() && canTalk() && (!inTray || trayVoice) && !recordingSample && !notes?.active && !flightPending && !flying && !shuttingDown;
   }
 
   function scheduleListening(delay = retryDelay) {
@@ -414,7 +612,8 @@
         done();
       }, done);
     };
-    if (window.xcDesktop?.speak && !getAvailableVoices().length) {
+    if (window.xcDesktop?.speak && (!getAvailableVoices().length ||
+        (preferences.voice === "device:default" && !getAvailableVoices().some(v=>v.localService)))) {
       nativeVoice();
       return;
     }
@@ -428,14 +627,22 @@
     utterance.rate = Number(preferences.rate) || 0.96;
     utterance.pitch = 1;
     utterance.volume = window.XCAudio.voiceVolume;
-    utterance.onboundary = () => { if (generation === speechGeneration) lastWord = performance.now(); };
+    utterance.onboundary = event => {
+      if (generation !== speechGeneration) return;
+      lastWord = performance.now();
+      if (text.length <= 68 || !(event.charIndex > 0)) return;
+      const cut = text.lastIndexOf(" ",Math.max(0,event.charIndex-20))+1;
+      const end = text.lastIndexOf(" ",cut+67);
+      spokenPhrase = (cut ? "…" : "") + text.slice(cut,text.length-cut>68 && end>event.charIndex ? end : text.length);
+      if (!detecting) els.orbCaption.textContent = spokenPhrase;
+    };
     let began = false, ended = false;
     const timer = window.setTimeout(() => {
       if (ended || began || generation !== speechGeneration) return;
       ended = true;
       window.speechSynthesis.cancel();
       nativeVoice();
-    }, 1300);
+    }, window.xcDesktop ? 380 : 1300);
     utterance.onstart = () => { began = true; clearTimeout(timer); };
     utterance.onend = () => {
       if (ended) return;
@@ -454,7 +661,7 @@
   }
 
   function queueSpeech(text) {
-    if (!window.XCAudio?.voiceVolume || flying || shuttingDown) return;
+    if (!window.XCAudio?.voiceVolume || flightPending || flying || shuttingDown || !canTalk()) return;
     const clean = text.replace(/[\x60]{3}[\s\S]*?[\x60]{3}/g, " Code omitted from speech. ")
       .replace(/[\x60]([^\x60]+)[\x60]/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
       .replace(/[*_#>]/g, "").trim();
@@ -466,9 +673,10 @@
       }
       return;
     }
+    const chunkLimit = /^(gemini|cloud):/.test(preferences.voice) ? 260 : 84;
     let chunk = "";
     for (const word of clean.split(/\s+/)) {
-      if (chunk && chunk.length + word.length > 260) { speechQueue.push(chunk); chunk = ""; }
+      if (chunk && chunk.length + word.length + 1 > chunkLimit) { speechQueue.push(chunk); chunk = ""; }
       chunk += (chunk ? " " : "") + word;
     }
     if (chunk) speechQueue.push(chunk);
@@ -548,7 +756,7 @@
   const turns = window.createXCTurns({
     stopSpeech, removeTyping: removeTypingIndicator, typing: addTypingIndicator,
     busy(value) { isThinking = value; if (!value) heardText = ""; refreshMode(); },
-    fastVoice: () => preferences.voice !== "recordings" && !preferences.voice.startsWith("gemini:"),
+    fastVoice: () => preferences.voice !== "recordings" && !/^(gemini|cloud):/.test(preferences.voice),
     heard(text) { heardText = "“" + text + "”"; refreshMode(); },
     connecting: () => startupConnection,
     history: () => messages.slice(), add: pushMessage, name: humanName,
@@ -557,19 +765,27 @@
       : "",
     localAnswer: text => memory.recall(messages, ai.provider || preferences.provider, text) || localTimeAnswer(text),
     command: (text, trusted = true) => {
+      if (inTray) return "";
       if (trusted && isFlightCommand(text)) {
-        setTimeout(openFlight,0);
+        // Keep the text acknowledgement, but let the game play its own
+        // launch cue without invoking a chat speech provider first.
+        if (!flightPending) {
+          flightPending = true;
+          setTimeout(() => { flightPending = false; void openFlight(); }, 0);
+        }
         return "Opening flight.";
       }
       return panels.run(text);
-    }, say: queueSpeech, render: renderDelta,
-    device: text => !device.pending && (isFlightCommand(text) || window.XCCommands.parse(text)) ? null : device.plan(text),
+    }, say: queueSpeech, privateReply(text){privateSpeech=true;queueSpeech(text);}, render: renderDelta,
+    device: text => inTray ? null : (!device.pending && window.XCVision?.plan(text)) || ((!device.pending && (isFlightCommand(text) || window.XCCommands.parse(text))) ? null : device.plan(text)),
     commit() { saveMessages(); renderActivity(); }, connected: () => setServiceState(),
-    error(message) { lastCaption = message; refreshMode(); showToast(message); }
+    error(message) { lastCaption = message; if (ai.unavailable) setServiceState(); refreshMode(); showToast(message); }
   });
 
   function sendMessage(text) {
     if (!text.trim()) return;
+    markActivity();
+    receivedAtBoot = true;
     lastCaption = "";
     if (detecting) voiceInput.cancel();
     els.messageInput.value = "";
@@ -580,9 +796,10 @@
     const enabled = handsFree && !micError;
     els.micButton.classList.toggle("listening", isListening);
     els.micButton.setAttribute("aria-pressed", String(!!enabled));
-    els.micButton.title = enabled ? "Pause automatic listening" : "Enable automatic listening";
+    els.micButton.classList.toggle("stop-reply",protectedReply());
+    els.micButton.title = protectedReply() ? "Stop reply" : enabled ? "Pause automatic listening" : "Enable automatic listening";
     els.micButton.setAttribute("aria-label", els.micButton.title);
-    els.micHint.textContent = micError ? "MIC UNAVAILABLE · RETRY" : !handsFree ? "MIC PAUSED" :
+    els.micHint.textContent = protectedReply() ? "STOP REPLY" : micError ? "MIC UNAVAILABLE · RETRY" : !handsFree ? "MIC PAUSED" :
       voiceState === "starting" ? "STARTING MICROPHONE" : detecting ? "HEARING YOU" :
       device?.searching ? "SEARCH OR SAY CANCEL" : device?.pending ? "DICTATE OR SAY CANCEL" :
       !isListening ? "RECONNECTING MIC" : noSignal ? "NO SIGNAL · CHECK MIC" :
@@ -614,6 +831,7 @@
       },
       onQuiet() { detecting = false; refreshMode(); },
       onSilentInput(value) { noSignal = value; updateMicControl(); },
+      protectedReply,
       isSpeaking: () => speaking,
       onState(state) {
         voiceState = state;
@@ -626,12 +844,14 @@
         refreshMode();
       },
       onStart() {
+        markActivity();
         detecting = true;
         lastCaption = "";
         turns.interrupt();
         refreshMode();
       },
       onAudio(audio) {
+        markActivity();
         receivedAtBoot = true;
         detecting = false;
         retryDelay = 140;
@@ -662,17 +882,17 @@
     panels.reset();
     document.body.dataset.screen = screen;
     view = valid;
-    if (previous === "settings") { els.key.value = ""; recordings.stop(); }
-    if (valid !== "assistant") {
-      device.cancel();
-      lastCaption = "";
-      clearTimeout(resumeTimer);
-      voiceInput.cancel();
-      turns.interrupt();
-    } else {
-      els.key.value = "";
-      scheduleListening(0);
+    if (previous === "settings") {
+      clearKeyFields();
+      if (!speaking && (voiceService() || voiceCheck)) window.xcNeuralSpeech.stop();
+      els.voiceChoice.value = preferences.voice;
+      resetVoiceForm();
+      updateVoiceSettings();
+      if (!speaking || recordingSample) recordings.stop();
     }
+    if (valid !== "assistant") device.cancel();
+    else els.key.value="";
+    scheduleListening(0);
     $(".content-scroll").scrollTop = 0;
     $$("[data-view]").forEach((view) => view.classList.toggle("hidden", view.dataset.view !== valid));
     $$('[data-nav]').forEach((button) => {
@@ -704,7 +924,8 @@
       els.voiceRate.value = preferences.rate;
       els.voiceRateValue.textContent = `${Number(preferences.rate).toFixed(2)}×`;
       els.size.value = preferences.size;
-      els.key.value = "";
+      clearKeyFields();
+      void loadSavedKeys();
     }
     if (valid !== "assistant") {
       const heading = $(".view:not(.hidden) h1");
@@ -714,6 +935,7 @@
   }
 
   function dismissPanel(event) {
+    if(window.XCVision?.active){event.preventDefault();turns.interrupt();window.XCVision.close();return true;}
     if (flying) { event.preventDefault(); closeFlight(); return true; }
     if (notes.active) {
       event.preventDefault();
@@ -748,13 +970,16 @@
   }
 
   function greetOnOpen() {
+    if (inTray || document.hidden) return;
+    firstReveal = false;
+    if (!receivedAtBoot) markActivity();
     const now = new Date();
     const greeting = greetingForHour(now.getHours());
-    const greetingText = `${greeting}, ${humanName()}. It’s ${formatTime(now)}. How can I help?`;
+    const greetingText = `${online() ? "Systems" : "Local systems"} are online, ${humanName()}. ${greeting}. It’s ${formatTime(now)}.`;
     els.welcomeTitle.innerHTML = `${greeting}, ${escapeMarkup(humanName())}<span class="title-dot">.</span>`;
     scheduleListening(0);
     // A question during ignition takes precedence over the spoken welcome.
-    if (receivedAtBoot || detecting || isThinking || speaking || flying || shuttingDown) return;
+    if (receivedAtBoot || detecting || isThinking || speaking || flying || shuttingDown || inTray) return;
     pushMessage("assistant", greetingText, true);
     if (!document.hidden && view === "assistant" && !detecting && !isThinking) {
       const useClip = preferences.voice === "recordings" ||
@@ -768,9 +993,9 @@
       window.xcDesktop.exit();
       return;
     }
-    if (window.xcAndroid?.exitApp) {
-      shutdown();
-      setTimeout(() => window.xcAndroid.exitApp(), 970);
+    if (window.xcAndroid?.hideApp) {
+      suspendAssistant();
+      window.xcAndroid.hideApp();
       return;
     }
     window.close();
@@ -821,14 +1046,21 @@
     document.addEventListener("pointerdown", () => window.xcNeuralSpeech?.unlock(), { passive: true });
     document.addEventListener("keydown", () => window.xcNeuralSpeech?.unlock(), { passive: true });
     window.addEventListener("pagehide", flushMessages);
+    document.addEventListener("xc-recording",e=>{
+      recordingSample=e.detail;
+      if(recordingSample){voiceInput.cancel();turns.interrupt();}
+      else scheduleListening(0);
+      reportTray();
+    });
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
+      if (!canTalk()) {
         flushMessages();
         device.cancel();
         clearTimeout(resumeTimer);
         if (voiceInput?.active) voiceInput.cancel();
         turns.interrupt();
-      } else scheduleListening(0);
+      } else if (firstReveal && !inTray && !$("#startup-screen")) greetOnOpen();
+      else scheduleListening(0);
     });
     $$('[data-nav]').forEach((button) => button.addEventListener("click", () => openView(button.dataset.nav)));
     $$('[data-go-settings]').forEach((button) => button.addEventListener("click", () => openView("settings")));
@@ -839,7 +1071,10 @@
     window.addEventListener("xc-back", dismissPanel);
     $$('[data-prompt]').forEach((button) => button.addEventListener("click", () => { els.messageInput.value = button.dataset.prompt; void sendMessage(button.dataset.prompt); }));
     els.composer.addEventListener("submit", (event) => { event.preventDefault(); void sendMessage(els.messageInput.value); });
-    els.micButton.addEventListener("click", toggleAutomaticListening);
+    els.micButton.addEventListener("click", () => {
+      if (protectedReply()) { turns.interrupt(); scheduleListening(0); }
+      else toggleAutomaticListening();
+    });
     const memoryChoice = $("#memory-choice");
     memoryChoice.value = preferences.memory === false ? "off" : "on";
     memoryChoice.addEventListener("change", () => {
@@ -877,32 +1112,86 @@
       preferences.motion = document.documentElement.dataset.motion = motionChoice.value;
       persist(PREFS_KEY, preferences);
     });
+    window.addEventListener("offline", () => setServiceState());
     window.addEventListener("online", () => {
-      if (connectionFailed && !ai.ready && !els.key.value && els.provider.value === preferences.provider) void checkService();
+      setServiceState();
+      if (connectionFailed && !ai.ready && !enteredKeys() && els.provider.value === preferences.provider) void checkService();
     });
     els.provider.addEventListener("change", () => {
-      els.key.value = "";
+      slotPicker.replaceChildren();
+      savedCount=selectedSlot=0;
+      $("#saved-keys").hidden=true;
+      clearKeyFields();
       setServiceState();
+      void loadSavedKeys();
     });
-    els.testKey.addEventListener("click", () => checkService(els.key.value.trim(), true));
+    addKey.addEventListener("click",()=>appendKeyField()?.focus());
+    slotPicker.addEventListener("change",()=>{cancelRemoval();refreshKeyActions();});
+    keyInputs.addEventListener("input",()=>{cancelRemoval();refreshKeyActions();});
+    keyInputs.addEventListener("paste",event=>{
+      const text=event.clipboardData?.getData("text/plain");
+      if(!text || !/[\r\n]/.test(text))return;
+      event.preventDefault();
+      const lines=text.split(/\r\n?|\n/).map(s=>s.trim()).filter(Boolean);
+      if(!lines.length)return;
+      const fields=keyFields(),start=fields.indexOf(event.target);
+      if(start<0 || start+lines.length+savedCount>10){
+        showToast("You can save 10 keys per provider. Paste fewer lines.");
+        return;
+      }
+      if(fields.slice(start+1,start+lines.length).some(field=>field.value.trim())){
+        showToast("Clear the following entries before pasting multiple keys.");
+        return;
+      }
+      if(lines.some(line=>line.length>els.key.maxLength)){
+        showToast("One of those lines is too long. Use one key per line.");
+        return;
+      }
+      lines.forEach((line,i)=>{(fields[start+i] || appendKeyField()).value=line;});
+      cancelRemoval();
+      refreshKeyActions();
+    });
+    els.testKey.addEventListener("click", () => checkService(enteredKeys(), true));
     els.removeKey.addEventListener("click", async () => {
+      const slot=Number(slotPicker.value),provider=els.provider.value;
+      if (!slot || voiceCheck || $("#speech-test").disabled) return;
+      if (confirmRemoval!==slot) {
+        confirmRemoval=slot;
+        els.removeKey.textContent="Confirm";
+        els.settingsServiceCopy.textContent="Remove "+ai.providers[provider].title+" key "+slot+"? Other keys will stay saved.";
+        confirmTimer=setTimeout(()=>{cancelRemoval();setServiceState();},5000);
+        return;
+      }
+      cancelRemoval();
+      lockKeys(true);
       try {
-        turns.interrupt();
-        await ai.forget(els.provider.value);
-        connectionFailed = false;
-        els.key.value = "";
+        if (provider===ai.provider && slot===selectedSlot) turns.interrupt();
+        const removedActive=await ai.forget(provider,slot);
+        if (removedActive && provider==="grok" && preferences.voice==="cloud:grok") {
+          preferences.voice=els.voiceChoice.value="device:default";
+          resetVoiceForm();
+          updateVoiceSettings();
+          persist(PREFS_KEY,preferences);
+        }
+        connectionFailed=false;
+        clearKeyFields();
         setServiceState();
-        showToast(ai.providers[els.provider.value].title + " key removed.");
+        showToast(ai.providers[provider].title+" key "+slot+" removed.");
       } catch (error) { showToast(error.message); }
+      finally { await loadSavedKeys(); lockKeys(false); }
     });
     els.settingsForm.addEventListener("submit", async event => {
       event.preventDefault();
-      if (els.testKey.disabled) return;
-      if ((els.key.value.trim() || els.provider.value !== preferences.provider) && !await checkService(els.key.value.trim(), true)) {
+      if (els.testKey.disabled || voiceCheck) return;
+      const switching=slotPicker.value && Number(slotPicker.value)!==selectedSlot;
+      if ((enteredKeys() || switching || els.provider.value !== preferences.provider) && !await checkService(enteredKeys(), true)) {
         els.key.focus();
         return;
       }
-      preferences.callName = els.callName.value.trim() || "boss";
+      const service = voiceService();
+      if (service && (els.voiceChoice.value !== preferences.voice || $("#speech-key").value.trim() ||
+          $("#speech-id").value.trim() !== voiceId(service)) && !await testSpeechKey()) return;
+      preferences.callName = els.callName.value.trim() || "sir";
       preferences.voice = els.voiceChoice.value;
       preferences.voiceSelected = true;
       preferences.rate = Number(els.voiceRate.value) || .96;
@@ -912,27 +1201,49 @@
       window.setTimeout(() => { els.settingsSaved.textContent = ""; }, 2600);
       showToast("Preferences saved.");
     });
+    const interruption = $("#interrupt-mode");
+    const reflectMode = () => {
+      interruption.value = preferences.interrupt === true ? "interrupt" : "finish";
+      $("#interrupt-help").textContent = preferences.interrupt === true
+        ? "Speaking over XC stops playback. Background sounds can also interrupt."
+        : "XC ignores microphone sounds until the reply ends. Tap Stop or press Escape to interrupt.";
+    };
+    reflectMode();
+    interruption.addEventListener("change", () => {
+      preferences.interrupt = interruption.value === "interrupt";
+      reflectMode();
+      persist(PREFS_KEY, preferences);
+      refreshMode();
+    });
     els.voiceRate.addEventListener("input", () => { els.voiceRateValue.textContent = Number(els.voiceRate.value).toFixed(2) + "×"; });
+    $("#speech-test").addEventListener("click", testSpeechKey);
+    $("#speech-remove").addEventListener("click", removeSpeechKey);
     els.voiceChoice.addEventListener("change", () => {
-      preferences.voice = els.voiceChoice.value;
+      resetVoiceForm();
       updateVoiceSettings();
       stopSpeech();
+      if (voiceService()) return;
+      preferences.voice = els.voiceChoice.value;
       if (preferences.voice !== "recordings") queueSpeech("Hello, " + humanName() + ". How can I help?");
     });
     document.addEventListener("keydown", (event) => {
-      if (!started || event.defaultPrevented || event.isComposing) return;
+      if (window.XCVision?.active || !started || event.defaultPrevented || event.isComposing) return;
       if ((notes.active || flying) && event.key !== "Escape") return;
       const command = event.ctrlKey || event.metaKey;
       if (command && event.key === "1") { event.preventDefault(); openView("assistant"); }
       if (command && event.key === "2") { event.preventDefault(); openView("activity"); }
       if (command && event.key === "3") { event.preventDefault(); openView("chat"); }
       if (command && event.key === ",") { event.preventDefault(); openView("settings"); }
-      if (event.key === "Escape" && !event.repeat && !dismissPanel(event) && isListening) toggleAutomaticListening();
+      if (event.key === "Escape" && !event.repeat && protectedReply()) {
+        event.preventDefault();
+        turns.interrupt();
+        scheduleListening(0);
+      } else if (event.key === "Escape" && !event.repeat && !dismissPanel(event) && isListening) toggleAutomaticListening();
     });
     if ("speechSynthesis" in window) window.speechSynthesis.addEventListener?.("voiceschanged", populateVoices);
   }
 
-  let flying = false, shuttingDown = false, flightSession;
+  let flightPending = false, flying = false, shuttingDown = false, flightSession;
   function suspendAssistant() {
     clearTimeout(resumeTimer);
     device.cancel();
@@ -951,6 +1262,7 @@
     scheduleListening(0);
   }
   async function openFlight() {
+    window.XCVision?.close();
     if (flying || shuttingDown) return;
     flying = true;
     suspendAssistant();
@@ -959,28 +1271,59 @@
     $(".app-shell").inert = true;
     $("#flight").hidden = false;
     $("#flight-exit").focus();
+    $("#flight-boot").hidden=false;
+    $("#flight-boot progress").value=0;
+    $("#flight-boot small").textContent="Starting flight systems";
     $("#flight-info").textContent = "Loading flight suit…";
     $("#launch").disabled = true;
     const session = flightSession = new AbortController();
     try {
       const game = await import("./flight.js");
-      if (!session.signal.aborted) await game.mount($("#flight"), session.signal);
+      if (!session.signal.aborted) await game.mount($("#flight"), session.signal,preferences.flight || {},options=>{
+        preferences.flight=options;
+        persist(PREFS_KEY,preferences);
+      });
     } catch (error) {
       if (session.signal.aborted) return;
       console.error(error);
+      $("#flight-boot").hidden=true;
       $("#flight-info").textContent = "Couldn’t start flight. Check that WebGL 2 is enabled and restart XC.";
     }
   }
   function shutdown() {
     if (shuttingDown) return;
     shuttingDown = true;
+    window.XCVision?.close();
     if (flying) closeFlight();
     suspendAssistant();
     window.XCAudio.shutdown();
     document.body.classList.add("xc-shutdown");
   }
 
+  async function configureSignIn(){
+    const set=window.xcDesktop?.signInLaunch,field=$("#start-at-login");
+    if(!set)return;
+    try {
+      const current=await set();
+      if(typeof current!=="boolean")return;
+      field.checked=current;
+      field.parentElement.hidden=false;
+      field.addEventListener("change",async()=>{
+        const expected=field.checked;
+        field.disabled=true;
+        try {
+          field.checked=await set(expected);
+          if(expected!==field.checked)showToast("Check Startup apps in Windows Settings.");
+        } catch { field.checked=!expected;showToast("Couldn’t update Windows startup."); }
+        finally {field.disabled=false;}
+      });
+    } catch {field.parentElement.hidden=true;}
+  }
   function initialize() {
+    window.XCVision?.init({ask:sendMessage,say:text=>{privateSpeech=true;queueSpeech(text);},
+      mic:()=>els.micButton.click(),stopReply:()=>turns.interrupt()});
+    void configureSignIn();
+    document.body.classList.toggle("in-tray",inTray);
     const soundChoice = $("#reactor-sound");
     soundChoice.value = preferences.reactorSound;
     window.createXCReactor(els.orbStage, soundChoice, value => {
@@ -992,6 +1335,34 @@
     });
     window.addEventListener("xc-silence", () => { stopSpeech(); refreshMode(); });
     window.xcDesktop?.onShutdown?.(shutdown);
+    if (window.xcDesktop?.onTray || window.xcAndroid?.hideApp) {
+      const hide = $("#exit-button");
+      hide.title = window.xcAndroid ? "Move XC to the background" : "Hide XC in the tray";
+      hide.setAttribute("aria-label", hide.title);
+      hide.querySelector("span").textContent = "Hide";
+    }
+    if (window.xcDesktop?.onTray) {
+      const setTray = ({hidden,listen}) => {
+        inTray = hidden;
+        trayVoice = hidden && listen;
+        document.body.classList.toggle("in-tray",hidden);
+        document.body.classList.toggle("tray-voice",trayVoice);
+        if (!voiceInput) return;
+        if (hidden) {
+          flushMessages();
+          if (flying) closeFlight();
+          window.XCVision?.close();
+          device.cancel();
+          if(!trayVoice){clearTimeout(resumeTimer);voiceInput.cancel();}
+          reportTray();
+        }
+        window.XCAudio.update();
+        if (!hidden && firstReveal && !$("#startup-screen")) greetOnOpen();
+        scheduleListening(0);
+      };
+      setTray({hidden:inTray,listen:false});
+      window.xcDesktop.onTray(setTray);
+    }
     window.addEventListener("xc-back", event => {
       if (!flying && !notes.active && !device.pending && document.body.dataset.screen === "voice" &&
           !document.body.matches(".has-chat,.has-clock") && window.xcAndroid) {
@@ -1037,10 +1408,11 @@
     voiceInput = createVoiceInput();
     if (preferences.voice === "device:default") {
       if (window.xcAndroid) window.xcAndroid.prepareSpeech?.();
-      else if (!getAvailableVoices().length) window.xcDesktop?.prepareSpeech?.();
+      else if (!inTray) window.xcDesktop?.prepareSpeech?.();
     }
     updateMicControl();
     populateVoices();
+    resetVoiceForm();
     window.XCHud.start(els.orbStage, mode => {
       if (mode !== "speaking") return micLevel;
       if (!deviceOutput) return Math.max(recordings.level || 0, window.xcNeuralSpeech.level || 0);
@@ -1058,15 +1430,15 @@
     setServiceState();
     startupConnection = checkService().finally(() => {
       startupConnection = null;
-      if (handsFree && (!ai.ready || ai.provider === "anthropic")) window.xcDesktop?.prepareTranscription?.();
+      if (!inTray && handsFree && (!ai.ready || ["anthropic","grok"].includes(ai.provider))) window.xcDesktop?.prepareTranscription?.();
     });
     // The visual boot sequence never blocks microphone activation.
     started = true;
     scheduleListening(0);
     const startup = $("#startup-screen");
     if (startup) {
-      window.setTimeout(() => startup.classList.add("is-leaving"), 6650);
-      window.setTimeout(() => { startup.remove(); $(".app-shell")?.removeAttribute("inert"); greetOnOpen(); }, 7000);
+      window.setTimeout(() => startup.classList.add("is-leaving"), 9650);
+      window.setTimeout(() => { startup.remove(); $(".app-shell")?.removeAttribute("inert"); greetOnOpen(); }, 10000);
     } else { $(".app-shell")?.removeAttribute("inert"); greetOnOpen(); }
   }
 

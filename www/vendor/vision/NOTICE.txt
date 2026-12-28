@@ -1,0 +1,21 @@
+XC Vision offline components
+
+MediaPipe Tasks Vision 0.10.21, Google LLC and contributors.
+https://github.com/google-ai-edge/mediapipe
+MediaPipe model files from https://storage.googleapis.com/mediapipe-models/
+  objects.tflite   object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite
+  face.task        face_landmarker/face_landmarker/float16/1/face_landmarker.task
+  hands.task       hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+  segment.tflite   interactive_segmenter/magic_touch/float32/1/magic_touch.tflite
+
+Tesseract.js 6.0.1, Tesseract.js Core and Tesseract English model data.
+https://github.com/naptha/tesseract.js
+https://github.com/tesseract-ocr/tessdata
+See tesseract.js-LICENSE.txt and tesseract.js-core-LICENSE.txt.
+
+ZXing Library 0.21.3
+https://github.com/zxing-js/library
+See library-LICENSE.txt for Apache License 2.0.
+
+JavaScript and inference runtimes are bundled locally.
+XC does not load model code or recognition weights from a CDN during use.

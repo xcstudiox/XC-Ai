@@ -48,6 +48,9 @@ window.createXCNotes = function (onClose) {
   });
   dialog.addEventListener("cancel",event=>{event.preventDefault();close();});
   dialog.addEventListener("close",()=>{
+    // The close event is queued. A new voice command may have already
+    // reopened the dialog with another draft when this handler runs.
+    if (dialog.open) return;
     editor.value="";
     choose.replaceChildren();
     notes=[];

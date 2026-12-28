@@ -56,7 +56,7 @@ body.xc-shutdown {background:#000}
   --signal:#8dd8ff;
 }
 .orb-stage[data-mode="listening"] {--signal:#56e4ff}
-.orb-stage[data-mode="thinking"] {--signal:#84baff}
+.orb-stage[data-mode="thinking"] {--signal:#ffc569}
 .orb-stage[data-mode="speaking"] {--signal:#e8f8ff}
 .orb-dial {
   flex:none;position:relative;aspect-ratio:1;
@@ -198,3 +198,37 @@ body.xc-shutdown {background:#000}
   .hud-brand span {display:none}
 }
 :root[data-motion="reduced"] :is(.orb-dial,.trace span,.voice-controls button) {transition:none}
+
+/* Keep the primary control in place when it becomes a manual speech stop. */
+.voice-controls .mic-button.stop-reply svg{display:none}
+.voice-controls .mic-button.stop-reply:after{content:"";display:block;width:32%;aspect-ratio:1;background:#e6fbff;border-radius:15%;box-shadow:0 0 12px #68caff}
+.voice-controls:has(.mic-button.stop-reply) .mic-hint:before,
+.voice-controls:has(.mic-button.stop-reply) .mic-hint:after{display:none}
+#cloud-voice{margin-top:.9rem;border:1px solid #79d9ff45;background:#06142291;border-radius:13px;padding:1rem;overflow-wrap:anywhere}
+#cloud-voice[hidden]{display:none}
+#cloud-voice .key-actions button{max-width:100%;white-space:normal;min-height:2.8rem;height:auto;padding:.55rem .8rem}
+#speech-status{color:#a4f3ff}
+#speech-status:empty{display:none}
+#cloud-voice .field-label{word-break:break-word}
+@media(max-width:480px){#cloud-voice{padding:.68rem}#cloud-voice .key-actions button{width:100%;justify-content:center}}
+
+#boot-readout {
+  position:absolute;bottom:6vh;left:50%;transform:translateX(-50%);
+  display:grid;gap:.74em;justify-items:center;width:min(84vw,26rem);
+  font:500 clamp(1rem,2.3vmin,1.6rem)/1.15 var(--tech);letter-spacing:.21em;
+  text-transform:uppercase;text-shadow:0 0 14px #087bff;color:#dbf6ff;opacity:0;
+}
+#boot-readout i {height:2px;width:100%;background:#0e304a}
+#boot-readout i::before {content:"";display:block;width:100%;height:100%;background:#8beaff;
+  box-shadow:0 0 9px #00c8ff;transform-origin:left;transform:scaleX(var(--charge,0))}
+.orb-stage[data-mode="resting"] {--signal:#ceb3ff}
+.orb-stage[data-mode="offline"] {--signal:#ff997f}
+.orb-dial {transition:filter .24s ease}
+.orb-stage[data-mode="thinking"] .orb-dial {filter:sepia(1) saturate(4.5) hue-rotate(348deg) brightness(1.18)}
+.orb-stage[data-mode="resting"] .orb-dial {filter:hue-rotate(55deg) brightness(.76)}
+body:not(:has(#startup-screen)) .orb-stage[data-mode="offline"] .orb-dial {filter:hue-rotate(155deg) saturate(.86)}
+.orb-stage .hud-status {text-shadow:0 0 15px color-mix(in srgb,var(--signal) 44%,transparent)}
+
+.hud-brand .xc-crest{width:clamp(38px,5.2vmin,64px);height:auto;border-radius:24%;filter:drop-shadow(0 0 8px #66beff3b)}
+@media(max-width:680px){.hud-brand .xc-crest{width:32px}.hud-brand{gap:8px}}
+@media(max-width:360px){.hud-brand .xc-crest{width:27px}.hud-brand svg{width:42px}}

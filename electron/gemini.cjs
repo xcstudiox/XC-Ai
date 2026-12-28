@@ -15,6 +15,18 @@ function destination(provider, path, post, key) {
       headers: { Authorization: "Bearer " + key }
     };
   }
+  if (provider === "grok" && post && (path === "responses" || path === "tts")) {
+    return { url:"https://api.grok.com/v1/" + path, audio:path === "tts",
+      headers:{ Authorization:"Bearer " + key, Accept:path === "tts" ? "audio/mpeg" : "text/event-stream" } };
+  }
+  if (provider === "fish" && post && path === "tts") {
+    return { url:"https://api.fish.audio/v1/tts", audio:true,
+      headers:{ Authorization:"Bearer " + key, model:"s3-pro", Accept:"audio/mpeg" } };
+  }
+  if (provider === "elevenlabs" && post && /^text-to-speech\/[A-Za-z0-9_-]{8,100}\/stream\?output_format=mp3_44100_128$/.test(path)) {
+    return { url:"https://api.elevenlabs.io/v1/" + path, audio:true,
+      headers:{ "xi-api-key":key, Accept:"audio/mpeg" } };
+  }
   if (provider === "anthropic" && post && path === "messages") {
     return {
       url: "https://api.anthropic.com/v1/messages",
@@ -114,6 +126,10 @@ function installGeminiTransport(ipcMain, trustedFrame) {
           if (remaining < 0) {
             if (response.ok) return send("error", { error: "network" });
             break;
+          }
+          if (response.ok && target.audio) {
+            send("audio", { text: Buffer.from(chunk).toString("base64") });
+            continue;
           }
           const text = decoder.decode(chunk, { stream: true });
           if (!response.ok) errorBody += text;

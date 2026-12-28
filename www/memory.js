@@ -1,7 +1,7 @@
 // One local chat file is the source of truth. No separate archive, embeddings
 // or extra provider call. Clearing the file also clears cross-session recall.
 window.XCMemory = (() => {
-  const credential = /\b(?:sk-(?:ant-|proj-)?[a-zA-Z0-9_-]{16,}|AIza[a-zA-Z0-9_-]{18,}|AQ\.[a-zA-Z0-9_.-]{18,}|[a-z_]+_api_key\s*[:=]\s*\S+|(?:my\s+)?(?:password|passcode|secret key|api key|access token)\s*(?:is\b|[:=])\s*\S+)/i;
+  const credential = /\b(?:(?:xai-|sk_|sk-(?:ant-|proj-)?)[a-zA-Z0-9_-]{16,}|AIza[a-zA-Z0-9_-]{18,}|AQ\.[a-zA-Z0-9_.-]{18,}|[a-z_]+_api_key\s*[:=]\s*\S+|(?:my\s+)?(?:password|passcode|secret key|api key|access token)\s*(?:is\b|[:=])\s*\S+)/i;
   const sensitive = text => credential.test(text);
   const statement = /^(?:(?:hey )?xc[, ]+)?(?:please )?remember (?:that |this[: ,]+)(?!.*\?$).+/i;
   const personal = /\b(?:my |i(?:'m|’m| am| like| love| prefer| live| work| have| need| want| use| plan| own| hate| avoid| dislike)|call me |our project)\b/i;

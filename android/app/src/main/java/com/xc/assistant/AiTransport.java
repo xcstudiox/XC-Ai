@@ -139,6 +139,19 @@ final class AiTransport {
         }
 
         private void read(InputStream stream, boolean success) throws IOException {
+            if (success && provider.audio(path)) {
+                try (InputStream input = stream) {
+                    byte[] buffer = new byte[16384];
+                    int total = 0;
+                    while (current()) {
+                        int n = input.read(buffer);
+                        if (n < 0) break;
+                        if ((total += n) > MAX_RESPONSE) throw new IOException();
+                        emit("audio", 0, android.util.Base64.encodeToString(buffer, 0, n, android.util.Base64.NO_WRAP), null);
+                    }
+                }
+                return;
+            }
             try (InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
                 char[] chars = new char[16384];
                 int total = 0, carry = 0;

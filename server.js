@@ -6,7 +6,9 @@ const path = require("node:path");
 const root = path.join(__dirname, "www");
 const types = {
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
-  ".glb": "model/gltf-binary", ".png": "image/png", ".wav": "audio/wav", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
+  ".jpg": "image/jpeg", ".hdr": "application/octet-stream",
+  ".wasm":"application/wasm",".task":"application/octet-stream",".traineddata":"application/octet-stream",".tflite":"application/octet-stream",
+  ".bin": "application/octet-stream", ".glb": "model/gltf-binary", ".png": "image/png", ".wav": "audio/wav", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
   ".webmanifest": "application/manifest+json", ".ico": "image/x-icon"
 };
 function createAppServer() {

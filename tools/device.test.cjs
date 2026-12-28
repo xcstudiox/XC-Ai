@@ -210,3 +210,33 @@ test("Silence never speaks a transcript label or runs an action",async()=>{
   assert.deepEqual(spoken,[]);
   assert.match(state.error,/hear/i);
 });
+
+test("A queued close event cannot clear a newly reopened note",()=>{
+  const elems=new Map(),queue=[];
+  const el=id=>{
+    if(!elems.has(id))elems.set(id,{
+      open:false,value:"",addEventListener(type,handler){this[type+"Event"]=handler;},
+      showModal(){this.open=true;},close(){this.open=false;queue.push(this.closeEvent);},
+      focus(){},replaceChildren(){},add(){}
+    });
+    return elems.get(id);
+  };
+  const saved=JSON.stringify([{id:"1",text:"Pick up a spare key."}]);
+  const window={};
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,"../www/notes.js"),"utf8"),{
+    window,document:{getElementById:el},localStorage:{getItem:()=>saved},Option:class{}
+  });
+  let closed=0;
+  const notes=window.createXCNotes(()=>closed++);
+  notes.open(null);
+  notes.close();
+  notes.open("New draft");
+  queue.shift()();
+  assert.equal(el("note-body").value,"New draft");
+  assert.equal(closed,0);
+  notes.close(); // first press shows the unsaved draft warning
+  notes.close();
+  queue.shift()();
+  assert.equal(el("note-body").value,"");
+  assert.equal(closed,1);
+});

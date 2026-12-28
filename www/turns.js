@@ -17,12 +17,13 @@ window.createXCTurns = function (ui) {
     const turn = current = new AbortController();
     old?.abort();
     ui.removeTyping();
-    ui.add("user", task.label, true);
+    if(!task.private)ui.add("user", task.label, true);
     ui.busy(true);
     return (async () => {
       try {
         const result = await task.execute(turn.signal);
         if (current !== turn || !result) return;
+        if(task.private){ui.privateReply(result);return;}
         ui.add("assistant", result, true);
         ui.say(result);
       } catch {
@@ -96,14 +97,25 @@ window.createXCTurns = function (ui) {
     function speakAvailable() {
       while (pending) {
         const sentence = pending.match(/^([\s\S]*?[.!?。！？](?:["'”’])?)(?:\s+|$)/);
-        let boundary = sentence?.[0].length;
+        // A streamed numeric token may end with the decimal point. Wait for
+        // the next token or stream completion before voicing that punctuation.
+        const numericTail = /\d[.,:]$/.test(pending);
+        let boundary = numericTail && sentence?.[0].length===pending.length ? undefined : sentence?.[0].length;
         if (firstPhrase && ui.fastVoice?.()) {
-          const clause = pending.match(/^(.{15,74}?[,;:—，])(?:\s+|$)/);
-          if (clause && (!boundary || clause[0].length < boundary)) boundary = clause[0].length;
-          if (!boundary && pending.length >= 72) {
-            const space = pending.lastIndexOf(" ",72);
-            if (space >= 36) boundary = space+1;
+          const clause = pending.match(/^(.{8,64}?[,;:—，])(?:\s+|$)/);
+          if (clause && !(numericTail && clause[0].length===pending.length) && (!boundary || clause[0].length < boundary)) boundary = clause[0].length;
+          // Begin a long, unpunctuated answer as soon as a speakable group
+          // arrives. Never split a streamed word, decimal, or partial token.
+          const first = pending.match(/^(?:\S+\s+){6}/u)?.[0];
+          if (!boundary && first && first.length >= 22) boundary = first.length;
+          if (!boundary && pending.length >= 44) {
+            const space = pending.lastIndexOf(" ",44);
+            if (space >= 20) boundary = space+1;
           }
+        }
+        if (ui.fastVoice?.() && (boundary || pending.length) > 88) {
+          const space = pending.lastIndexOf(" ",82);
+          if (space >= 36) boundary = space+1;
         }
         if (!boundary) break;
         const phrase = pending.slice(0,boundary).trim();
@@ -124,9 +136,9 @@ window.createXCTurns = function (ui) {
         const labeled = /^(?:\*\*)?transcript(?:\*\*)?:(?:\*\*)?\s*/i;
         const text = first.replace(labeled, "").trim();
         if (!text || /^\[silence\]/i.test(text)) return;
-        // Native Claude transcription is local. For cloud audio require the
+        // Claude and Grok use the installed recognizer. For cloud audio require the
         // labeled transcript, never an unlabeled answer or subsequent lines.
-        if (labeled.test(first) || window.XCProvider.provider === "anthropic") {
+        if (labeled.test(first) || ["anthropic","grok"].includes(window.XCProvider.provider)) {
           recognized = text;
           deviceTask = device(text);
           if (deviceTask) return;
@@ -209,7 +221,7 @@ window.createXCTurns = function (ui) {
       // If the provider failed before a transcript arrived, an installed
       // Windows recognizer can still handle a local action from this same clip.
       if (turn === current && error.name !== "TimeoutError" && audio && !heard && !transcript.trim() &&
-          window.XCProvider.provider !== "anthropic" && window.xcDesktop?.transcribeWav) {
+          !["anthropic","grok"].includes(window.XCProvider.provider) && window.xcDesktop?.transcribeWav) {
         turn.signal.addEventListener("abort", () => window.xcDesktop.cancelTranscription(), {once:true});
         let words;
         try { words = await window.xcDesktop.transcribeWav(audio); } catch {}

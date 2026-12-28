@@ -99,12 +99,12 @@ async function render() {
     window.step=async ms=>{
       current=ms;
       const t=ms/1000;
-      const mode=t<8.36?"idle":t<10.52?"listening":t<12.48?"thinking":t<14.48?"speaking":"idle";
-      if(t>=7)el("#startup-screen")?.remove();
+      const mode=t<10.36?"idle":t<11.76?"listening":t<13.28?"thinking":t<14.68?"speaking":"idle";
+      if(t>=10)el("#startup-screen")?.remove();
       if(stage.dataset.mode!==mode){stage.dataset.mode=mode;window.cues.push([ms,"state",mode]);}
       if(ms===15000){document.body.classList.add("xc-shutdown");window.cues.push([ms,"shutdown"]);}
       el("#voice-status").textContent=mode==="idle"?"STANDING BY":mode.toUpperCase();
-      el("#orb-caption-text").textContent=({idle:"Ready when you are",listening:"I’m listening",thinking:"Let me think that through",speaking:"Speak to interrupt"})[mode];
+      el("#orb-caption-text").textContent=({idle:"Ready when you are",listening:"I’m listening",thinking:"Let me think that through",speaking:"Systems are online, sir."})[mode];
       el("#mic-button").classList.add("listening");
       el("#mic-hint").textContent=mode==="listening"?"HEARING YOU":"MIC ON";
       const clock=new Date(base+ms);

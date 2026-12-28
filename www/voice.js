@@ -103,10 +103,10 @@
 
   // Keep a short lead-in so the consonant before a vowel survives the gate.
   // Learn a steady noise floor even if a fan starts in the middle of a turn.
-  function detector(sampleRate, { onStart, onAudio, onLevel, onQuiet, isSpeaking }) {
+  function detector(sampleRate, { onStart, onAudio, onLevel, onQuiet, isSpeaking, protectedReply }) {
     const filterHum = humFilter(sampleRate);
     let floor = .00095, speech = 0, quiet = 0, duration = 0, peak = 0;
-    let recording = false, frames = [], preRoll = [], recent = [];
+    let recovering = 0, recording = false, frames = [], preRoll = [], recent = [];
     function finish(discard = false) {
       const utterance = frames;
       frames = [];
@@ -118,6 +118,19 @@
     }
     return frame => {
       const ms = frame.length * 1000 / sampleRate;
+      // Keep the device warm, but discard the entire playback interval, including
+      // pre-roll. No breath, echo or unfinished syllable can become a new turn.
+      if (protectedReply?.()) {
+        if (!recovering) {
+          preRoll = [];
+          if (recording) finish(true);
+          speech = peak = 0;
+          onLevel?.(0);
+        }
+        recovering = 80;
+        return;
+      }
+      if (recovering > 0) { recovering = Math.max(0,recovering-ms); return; }
       filterHum(frame,recording);
       const level = rms(frame), playback = isSpeaking();
       onLevel?.(level > floor * 1.35 ? displayLevel(level) : 0);
@@ -149,7 +162,7 @@
       // A longer grace period for very short words keeps a pause after
       // "Hey XC" from being treated as a complete question.
       const spokenMs = duration - quiet;
-      const silenceMs = spokenMs < 420 ? 320 : spokenMs < 1000 ? 240 : 200;
+      const silenceMs = spokenMs < 420 ? 300 : spokenMs < 1000 ? 220 : 180;
       if (quiet >= silenceMs || duration >= 40000) {
         finish();
         return;
@@ -199,7 +212,7 @@
       cancel();
     }
     window.addEventListener("xec-speech", event => {
-      if (!nativeSession || nativeSession !== session) return;
+      if (!nativeSession || nativeSession !== session || callbacks.protectedReply?.()) return;
       const { type, text, error } = event.detail;
       if (type === "level") {
         onLevel?.(Math.max(0, Math.min(1, Number(text) || 0)));
@@ -230,7 +243,7 @@
       onState("starting");
       try {
         if (native?.startListening && (!navigator.mediaDevices?.getUserMedia || !window.XCProvider.ready ||
-            window.XCProvider.provider === "anthropic")) {
+            ["anthropic","grok"].includes(window.XCProvider.provider))) {
           nativeSession = current;
           current.lastActivity=Date.now();
           current.guard=window.setInterval?.(()=>{
@@ -345,6 +358,7 @@
     }
     return {
       get active() { return !!session; },
+      get nativeActive() { return !!nativeSession; },
       get spectrum() {
         if (!session?.analyser) return null;
         session.analyser.getByteFrequencyData(session.bins);
