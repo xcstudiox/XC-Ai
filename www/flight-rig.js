@@ -203,7 +203,7 @@ export function rigSuit(scene,model,tex) {
       const {drive,bank,lift,boost,speed,brake,roll,run,lookYaw=0,lookPitch=0,ragdoll}=control;
       const {strafe=0,strideSide=0,strideForward=strideSign,crouch=0,airStep=0,reverse=0,slide=0,combat}=control;
       const squat=crouch*.82+Math.abs(slide)*.5+airStep*.45;
-      const power=(1-airStep)*(1-(ragdoll?.weight||0))*(1-.76*(control.water||0));
+      const power=control.suitMotion?.preview?0:(1-airStep)*(1-(ragdoll?.weight||0))*(1-.76*(control.water||0));
       // Ragdoll can rotate all three axes, including those normally at rest.
       hips.position.z=0;
       if(!ragdoll?.active&&touch===0)hips.position.y=rest;
@@ -337,6 +337,7 @@ export function rigSuit(scene,model,tex) {
           fingers[i].rotation.set(i%3===0?(Math.floor(i/3)-1.5)*.052*(1-touch):0,0,-sign*curl*(i>11?.45:i%3===1?1:.69));
         }
       }
+      control.suitMotion?.apply(dt,control);
       ragdoll?.pose();
       flare.intensity=power*(1-touch)*(.065+.42*throttle+.14*boost)*(1+.19*Math.sin(t*63));
       // The four plumes overlap from behind during a roll. Preserve the

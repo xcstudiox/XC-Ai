@@ -1,8 +1,10 @@
-# XC 0.17.0
+# XC 0.18.0
 
 XC is a hands-free AI assistant for Windows and Android. Ask questions, revisit past conversations, open apps and control supported device features by voice. The animated reactor responds as XC listens, thinks and speaks.
 
 Choose Gemini, OpenAI, Claude or Grok for conversation. Open **XC Flight** to explore Blue Meridian, race through the city or take on a harbor rescue with an offline copilot.
+
+**New in 0.18.0** — Choose **XC Flight → Suit motions** to play, pause or scrub through all 106 suit clips. Travel clips play in place. In game, the suit blends authored movement with live controls for walking, running, crouching, banking and hard landings.
 
 ![XC listening on the full-screen reactor display](docs/XC-listening.png)
 
@@ -40,7 +42,15 @@ Local recognition uses MediaPipe Tasks, Tesseract and ZXing. See [the bundled cr
 
 ## Blue Meridian
 
+Open **Suit motions** from the flight menu. Choose a clip from the list or step through it with the arrows. Drag the timeline to pause on a pose. Press **Play** to resume or **Back to modes** to fly. The viewer keeps the character centered even for clips that include forward travel.
+
+![The suit motion viewer showing a landing above Blue Meridian](docs/XC-018-motion.png)
+
+[Phone controls](docs/XC-018-phone-motion.png)
+
 See the [XC 0.17 flight and rig report](docs/XC-0.17-flight.md) for the Blender project, export instructions, tests and graphics measurements.
+
+XC 0.18 loads the animation tracks from `www/assets/xc-motion.bin` when you open Flight. The game and viewer share one textured suit. The packed tracks are included in this repository. If you have the local rig kit, run `node tools/bake-motion.cjs --check` to compare them with `release/IronRig/XC-Animated.glb`. Run `node tools/bake-motion.cjs` to rebuild them after changing the export. Both commands accept a path to a different copy of the exported GLB.
 
 **Harbor rescue** is a separate mission. Two shore guns fire at the suit. Change targets with **T**. Hold **K** for palm pulses or **G** for the chest beam. **H** strikes within five metres. Mobile pilots can tap the equivalent controls. Allow power to recharge between attacks. Once both guns are disabled, slow to less than 8 m/s and hold within 13 metres of the ferry for 1.6 seconds. Press **R** for a new sortie. The flight copilot is a local game character.
 
@@ -201,6 +211,6 @@ Use Node 22.12 or newer. Install dependencies with `npm ci`. Run `npm run deskto
 - Run `tools/check-native-voice.cjs` with Electron on Windows to send a generated question through Chromium’s virtual microphone, Windows recognition and the XC reply queue. This isolates the profile and blocks external network requests.
 - Run `tools/check-layout.cjs` with Electron for a hidden interface test with mock providers and a virtual microphone.
 - Run `tools/check-gemini-network.cjs` with Electron to check all three API endpoints using deliberately invalid test keys and no personal data.
-- `npm run dist:win` produces an unsigned Windows installer in `release/XC-Setup-0.17.0.exe`. Keep the unpacked XC.exe with its adjacent files.
+- `npm run dist:win` produces an unsigned Windows installer in `release/XC-Setup-0.18.0.exe`. Keep the unpacked XC.exe with its adjacent files.
 - With Android Studio, Android SDK and the appropriate JDK installed, run `npm run cap:sync`, then run `.\gradlew.bat assembleDebug` from the android directory. The debug APK is in `android/app/build/outputs/apk/debug/app-debug.apk`. Use a release signing key for distribution.
 

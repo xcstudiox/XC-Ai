@@ -5,6 +5,7 @@ import { GLTFLoader } from './vendor/GLTFLoader.js';
 
 import {Pilot,course} from './flight-model.js';
 import {propulsion} from './propulsion.js';
+import {motionPlayer,motionPanel} from './flight-motion.js';
 import {rigSuit} from './flight-rig.js';
 import {world} from './flight-city.js';
 import {presets,loadMaterials} from './flight-sky.js';
@@ -162,12 +163,15 @@ export async function mount(root,signal,options={},save=()=>{}) {
     quality=1;average=16;samples=0;rate=frames=measuredAt=0;resize();
     saveFlight();
   });
-  const [assets,bytes,street]=await Promise.all([
+  const [assets,bytes,street,motionBytes]=await Promise.all([
     loadMaterials(signal,n=>stage(.35+n*.19,'Loading surface maps')),
     fetch('./assets/Octane.glb',{signal}).then(r=>{
     if (!r.ok) throw Error('Flight model '+r.status);
     return r.arrayBuffer();
-  }),streetAssets(signal),voice.loaded]);
+  }),streetAssets(signal),fetch('./assets/xc-motion.bin',{signal}).then(r=>{
+    if(!r.ok)throw Error('Suit motions '+r.status);
+    return r.arrayBuffer();
+  }),voice.loaded]);
   settings.street=street;
   signal.throwIfAborted();
   stage(3,'Building the waterfront');
@@ -194,6 +198,8 @@ export async function mount(root,signal,options={},save=()=>{}) {
   hero.add(suit);scene.add(hero);
   suit.position.y=-1.2;
   rig=rigSuit(scene,suit,tex);
+  const motion=motionPlayer(motionBytes,suit);
+  const drawMotion=motionPanel(root,title,motion,on,signal);
   const composite=flightFX(renderer,signal,settings,rig.nozzles);
   const {view,request,release}=mouseLook(renderer.domElement,root,on,signal,()=>run);
   const effects=impacts(scene);
@@ -238,7 +244,8 @@ export async function mount(root,signal,options={},save=()=>{}) {
     if(!run && launch.textContent==='Time trial')info.textContent='Race through ten gates or explore the city.\n'+help();
   });
   function start(free,foot=false,event,mission=false) {
-    if (run || signal.aborted || launch.disabled)return;
+    if (run || motion.preview || signal.aborted || launch.disabled)return;
+    motion.reset();
     turnIn=title.hidden?0:hero.rotation.y-Math.PI;
     footStart=foot;
     pilot.home(free,foot);groundUI(foot);
@@ -285,7 +292,7 @@ export async function mount(root,signal,options={},save=()=>{}) {
   on(retry,'click',()=>end(null));
   on(rollButton,'click',()=>roll(pilot.bank<0?-1:1));
   on(document,'keydown',e=>{
-    if(e.altKey||e.ctrlKey||e.metaKey)return;
+    if(motion.preview||e.altKey||e.ctrlKey||e.metaKey)return;
     if(e.code==='Enter' && !run && !e.repeat && !launch.disabled && !e.target.matches?.('button,select')){e.preventDefault();start(false,false,e);return;}
     if(!run)return;
     if (e.code==='KeyV'&&!e.repeat){
@@ -317,11 +324,12 @@ export async function mount(root,signal,options={},save=()=>{}) {
       strafe:pressed('KeyX')-pressed('KeyZ'),jump:pressed('KeyJ'),crouch:pressed('KeyN'),stop:pressed('KeyB'),
       boost:pressed('ShiftLeft')||pressed('ShiftRight')
     };
-    const oldYaw=pilot.yaw,wasDown=ragdoll.active;
+    const oldYaw=pilot.yaw,wasDown=ragdoll.active,arriving=!pilot.grounded&&!pilot.jumping;
     view.update(dt,input,pilot);
     ragdoll.advance(dt,pilot,input.lift>0);
     if(wasDown&&!ragdoll.active)radio.event('recover');
     const result=wasDown?null:pilot.move(dt,input,collision,sound,sea.userData.floor,react);
+    if(arriving&&!wasDown&&pilot.grounded&&pilot.impact>.25)motion.land();
     pilot.parameters();
     if(rescue.game.active)rescue.update(dt,pilot,wasDown?()=>0:pressed,collision);
     view.followTurn(pilot.yaw-oldYaw);
@@ -429,6 +437,13 @@ export async function mount(root,signal,options={},save=()=>{}) {
       const dolly=reduced?0:Math.exp(-time*2.45);
       camera.position.set(dolly*.34,37.83+dolly*.78,(portrait?5.65:3.78)+dolly*1.46);
       camera.lookAt(portrait?V(0,37.12,0):V(-.61*Math.min(2,camera.aspect),38,0));
+      if(motion.preview){
+        hero.rotation.set(0,.48,0);
+        camera.position.set(0,38.32,Math.max(4.42,3.3/camera.aspect));
+        if(matchMedia('(max-height:550px) and (orientation:landscape)').matches){
+          camera.lookAt(-camera.aspect*.84,38,0);
+        }else camera.lookAt(0,37.34,0);
+      }
     }
     contact.visible=pilot.touch>.015;
     if(contact.visible){
@@ -438,8 +453,9 @@ export async function mount(root,signal,options={},save=()=>{}) {
     }
     settings.suitMaterial.emissiveIntensity=2.19+.16*Math.sin(time*2.2)+.64*pilot.boost+(pilot.combat?.kick||0)*3.2;
     hero.position.copy(pos);
-    hero.position.y+=.037*Math.sin(time*2.2)*(1-drive)*(1-pilot.touch)-pilot.impact*.21;
-    const thrust=rig.update(dt,time,{...pilot,run,floor:sea.userData.floor,brace:radio.brace,lookYaw:view.yaw,lookPitch:view.pitch,ragdoll},camera);
+    if(!motion.preview)hero.position.y+=.037*Math.sin(time*2.2)*(1-drive)*(1-pilot.touch)-pilot.impact*.21;
+    const thrust=rig.update(dt,time,{...pilot,run,suitMotion:motion,floor:sea.userData.floor,brace:radio.brace,lookYaw:view.yaw,lookPitch:view.pitch,ragdoll},camera);
+    drawMotion();
     rescue.draw(dt,pilot,camera,time);
     surfaceFX(time,dt,pilot,camera,sea.userData.floor);
     effects.update(dt);
@@ -470,5 +486,5 @@ export async function mount(root,signal,options={},save=()=>{}) {
   stage(5,'Ready for flight');
   boot.hidden=true;
   renderer.setAnimationLoop(render);
-  launch.disabled=freeButton.disabled=walkButton.disabled=rescueButton.disabled=false;
+  $('#motion-open').disabled=launch.disabled=freeButton.disabled=walkButton.disabled=rescueButton.disabled=false;
 }

@@ -175,6 +175,19 @@
 .flight-switches{display:flex;align-items:center;flex-wrap:wrap;gap:.42em 1.5em}
 .flight-switches label{display:flex;align-items:center;gap:.42em;font-size:.94em;cursor:pointer}
 .flight-switches input{width:1.22em;height:1.22em;accent-color:#66eaff;margin:0}
+#flight #motion-open{padding:.35em .65em;font-size:.91em;letter-spacing:0;color:#82eeff;border-color:#7bedff75}
+#flight #motion-open:hover{color:#04243c}
+#flight.motion-preview:after{background:linear-gradient(transparent 63%,#020e21ce)}
+#motion-panel{position:absolute;bottom:calc(var(--m) + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:grid;gap:.55em;width:min(94%,30em);box-sizing:border-box;padding:.8em;background:#021023ce;border:1px solid #84d4f26b;border-radius:10px;backdrop-filter:blur(16px)}
+#motion-panel div{display:flex;gap:.55em;align-items:center;justify-content:space-between}
+#motion-panel output{color:#85f3ff;font-variant-numeric:tabular-nums;letter-spacing:.07em}
+#motion-panel select{width:100%;min-width:0;background:#102a40;color:white;font:inherit;padding:.42em;border:1px solid #7bd5eb6b;border-radius:4px}
+#motion-panel input{flex:1;min-width:0;accent-color:#66eaff}
+#flight #motion-panel button{padding:.34em .75em;min-height:38px;letter-spacing:0}
+#motion-play{width:5em}
+@media(max-height:550px) and (orientation:landscape){
+  #motion-panel{width:43%;left:3%;transform:none;font-size:14px}
+}
 .flight-switches small{color:#bee8ff;font-size:.8em}
 #flight-radio,#flight-recover{position:absolute;pointer-events:none;background:linear-gradient(102deg,#031326ee,#041123bb);backdrop-filter:blur(12px);box-shadow:0 4px 24px #0002;color:white;text-shadow:0 1px 3px #000;border-radius:3px}
 #flight-radio{--signal:#78f6ff;bottom:calc(var(--m) + 4.2em);left:var(--m);display:grid;gap:.24em;padding:.66em 1.1em;border-left:3px solid var(--signal);max-width:min(28em,80vw)}

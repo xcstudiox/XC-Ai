@@ -285,7 +285,7 @@
               <section class="settings-card about-card"><div class="settings-card-heading"><div class="settings-icon settings-icon-about">X</div><div><span class="section-kicker">ABOUT XC</span><h2>Voice and privacy</h2></div></div><p class="about-copy">By default XC finishes each reply before listening again. Opening Settings, Activity or the flight game pauses the mic.</p>
                 <label class="field-label size-label" for="memory-choice">Conversation memory</label>
                 <select class="settings-input" id="memory-choice"><option value="on">Remember across sessions</option><option value="off">This session only</option></select>
-                <p class="field-help">XC stores chats on this device and shares relevant excerpts with the same AI provider. Clear in Chat erases saved history and memory.</p><div class="about-rule"></div><div class="about-meta"><span>Version</span><strong>0.17.0</strong></div><div class="about-meta"><span>Local time</span><strong id="settings-clock">--:--</strong></div></section>
+                <p class="field-help">XC stores chats on this device and shares relevant excerpts with the same AI provider. Clear in Chat erases saved history and memory.</p><div class="about-rule"></div><div class="about-meta"><span>Version</span><strong>0.18.0</strong></div><div class="about-meta"><span>Local time</span><strong id="settings-clock">--:--</strong></div></section>
               <div class="settings-actions"><span id="settings-saved" role="status"></span><button class="save-button" type="submit">Save preferences <span>↗</span></button></div>
             </form>
           </section>
@@ -311,7 +311,7 @@
         <progress max="5" value="0"></progress><small>Starting flight systems</small>
       </div>
       <div id="flight-intro">
-        <p>XC &nbsp; / &nbsp; MERIDIAN &nbsp; 04</p>
+        <p>XC &nbsp; / &nbsp; FLIGHT &nbsp; 0.18.0</p>
         <h1>Blue Meridian</h1>
         <div id="flight-info" role="status">Loading flight suit…</div>
         <div id="flight-options">
@@ -320,6 +320,7 @@
         </div>
         <div class="flight-switches">
           <label title="Offline reactions to game events. No microphone or AI connection."><input type="checkbox" id="flight-voice" checked>Copilot voice</label>
+          <button id="motion-open" type="button" disabled>Suit motions</button>
         </div>
         <div class="flight-modes">
           <button type="button" id="launch" disabled>Time trial</button>
@@ -331,6 +332,14 @@
       <div id="rescue-hud" hidden></div>
       <div id="rescue-mark" hidden></div>
       <div id="rescue-keys"><button type="button" data-key="KeyK">Pulse <kbd>K</kbd></button><button type="button" data-key="KeyG">Beam <kbd>G</kbd></button><button type="button" data-key="KeyH">Strike <kbd>H</kbd></button><button type="button" id="rescue-switch">Target <kbd>T</kbd></button></div>
+      <section id="motion-panel" aria-label="Suit motions" hidden>
+        <div><button id="motion-back" type="button">Back to modes</button><output id="motion-count"></output></div>
+        <select id="motion-select" aria-label="Choose suit motion"></select>
+        <div><button id="motion-prev" type="button" aria-label="Previous motion">‹</button>
+          <button id="motion-play" type="button">Pause</button>
+          <input id="motion-seek" type="range" min="0" max="1000" value="0" aria-label="Motion timeline">
+          <button id="motion-next" type="button" aria-label="Next motion">›</button></div>
+      </section>
       <div id="flight-radio" role="status" aria-atomic="true" hidden><strong></strong><span></span></div>
       <div id="flight-recover" hidden>Hold Space to recover</div>
       <div id="flight-target" hidden></div>

@@ -3,6 +3,7 @@
 android/gradlew text eol=lf
 *.bat text eol=crlf
 *.glb binary
+*.bin binary
 *.wav binary
 *.webm binary
 *.ico binary

@@ -369,6 +369,46 @@ test('Sprint off the edge triggers a fall, normal descent stays safe and a fast 
   assert.deepEqual(events,['fall','water']);
 });
 
+test('All 106 packed motions drive finite transforms on the shipped rig',async()=>{
+  const {suit,pilot}=await makeSuitTest();
+  const {motionPlayer}=await import('../www/flight-motion.js');
+  const data=require('node:fs').readFileSync(require.resolve('../www/assets/xc-motion.bin'));
+  const motion=motionPlayer(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),suit);
+  assert.equal(new Set(motion.clips.map(c=>c.name)).size,106);
+  const root=suit.getObjectByName('Root'),origin=root.position.clone();
+  motion.preview=true;
+  motion.playing=false;
+  for(const clip of motion.clips){
+    motion.clip=clip;
+    assert.ok(Number.isFinite(clip.duration)&&clip.duration>0,clip.name);
+    for(const phase of [0,.37,.68,1]){
+      motion.phase=phase;
+      motion.apply(1/60,pilot);
+      assert.equal(motion.phase,phase,clip.name+' paused timeline');
+      suit.traverse(b=>{
+        if(!b.isBone)return;
+        assert.ok(Math.abs(b.quaternion.length()-1)<.0001,clip.name+' '+b.name);
+        assert.ok(Number.isFinite(b.position.lengthSq()));
+      });
+      assert.ok(origin.equals(root.position));
+    }
+    motion.playing=true;
+    motion.apply(clip.duration/4,pilot);
+    assert.ok(Math.abs(motion.phase-.25)<1e-6,clip.name+' replay');
+    motion.playing=false;
+  }
+  motion.preview=false;
+  motion.reset();
+  pilot.home(true,true);
+  const shoulder=suit.getObjectByName('ShoulderL'),before=shoulder.quaternion.clone();
+  motion.apply(.016,{...pilot,run:true,walk:1,gait:.5});
+  assert.ok(before.angleTo(shoulder.quaternion)>.001);
+  const pelvis=suit.getObjectByName('Pelvis');
+  motion.land();
+  motion.apply(.11,{...pilot,run:true});
+  assert.ok(pelvis.position.y<1);
+});
+
 async function makeSuitTest(height=9,ground=0){
   const {Pilot}=await game,T=await import('../www/vendor/three.module.js');
   const {SuitRagdoll}=await import('../www/flight-ragdoll.js');
