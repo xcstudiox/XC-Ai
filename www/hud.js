@@ -533,7 +533,7 @@ window.XCHud = (() => {
     tick();
 
     const begin=performance.now();
-    const sequence=startup?[[.58,"ignite"],[1.25,"ring"],[2.36,"charge"],[5.65,"core"],[7.76,"seal"],[9.24,"ready"]]:[];
+    const sequence=startup?[[.58,"ignite"], [8.65,"ready"]]:[];
     let spark,plasma,logo,pickupTrace=[],last=null,frame=0,rasterWidth=0;
     let live=!startup, closing=null, offset=0;
     const reduced=()=>root.dataset.motion==="reduced" || (root.dataset.motion!=="full" && motion.matches);
@@ -577,7 +577,7 @@ window.XCHud = (() => {
       if(!startup.classList.contains("instrument-boot"))startup.classList.add("instrument-boot");
       const readout=startup.querySelector("#boot-readout");
       if(readout) {
-        const label=t<2.36?"Initializing XC":t<5.65?"Charging reactor":t<7.76?"Core online":"Systems ready";
+        const label=t<2.36?"Initializing XC":t<5.65?"Initiating systems":t<7.76?"Core online":"Systems ready";
         if(readout.firstElementChild.textContent!==label)readout.firstElementChild.textContent=label;
         readout.style.opacity=ease((t-.7)/.8)*(1-ease((t-8.48)/.46));
         readout.style.setProperty("--charge",clip(t/8.48));

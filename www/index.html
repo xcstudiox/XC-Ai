@@ -27,7 +27,12 @@
     <script src="./hud.js" defer></script>
     <link rel="stylesheet" href="./vision.css">
     <script src="./vision-tools.js" defer></script>
+    <script src="./vision-motion.js" defer></script>
     <script src="./vision.js" defer></script>
+    <script src="./nearby.js" defer></script>
+    <script src="./nearby-ui.js" defer></script>
+    <script src="./companion.js" defer></script>
+    <script src="./integrations.js" defer></script>
     <script src="./app.js" defer></script>
   </head>
   <body data-screen="voice">
@@ -111,8 +116,27 @@
                     </svg>
                     <span>Voice assistant</span>
                   </div>
-                  <button id="open-vision" aria-label="Open XC Vision" title="Open XC Vision"><svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12V7l3-3h6m8 0h6l3 3v5M3 20v5l3 3h6m8 0h6l3-3v-5M6 16q10-14 20 0-10 14-20 0Z"/><circle cx="16" cy="16" r="3.6"/></svg></button>
+                  <button id="open-vision" aria-label="Open XC Assistant camera and screen tools" title="XC Assistant · Vision"><svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12V7l3-3h6m8 0h6l3 3v5M3 20v5l3 3h6m8 0h6l3-3v-5M6 16q10-14 20 0-10 14-20 0Z"/><circle cx="16" cy="16" r="3.6"/></svg></button>
                   <time id="hud-time" aria-label="Local time"></time>
+                </div>
+                <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+                  <filter id="xc-crimson" color-interpolation-filters="sRGB">
+                    <feColorMatrix type="matrix" values="0.32 0.85 0.52 0 0
+                      0.75 0.18 0.07 0 0
+                      0.78 0.05 0.17 0 0
+                      0 0 0 1 0"/>
+                  </filter>
+                </defs></svg>
+                <div class="system-rail">
+                  <div id="system-live" role="group" aria-label="Live system dashboard">
+                    <span id="live-cpu">CPU <b>—</b></span>
+                    <span id="live-ram">RAM <b>—</b></span>
+                    <span id="live-free">Free <b>—</b></span>
+                    <span id="live-up">Uptime <b>—</b></span>
+                  </div>
+                  <button type="button" id="transfer-open" aria-haspopup="dialog" aria-label="Open transfer dashboard">
+                    <svg viewBox="0 0 28 24" width="24" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 7h22l-5-5m7 15H4l5 5M2 11V7m24 6v4"/></svg>Transfers
+                  </button>
                 </div>
                 <div class="orb-stage" id="orb-stage" data-mode="idle">
                   <div class="orb-dial" aria-hidden="true">
@@ -183,7 +207,15 @@
           </section>
 
           <section class="view settings-view hidden" data-view="settings">
-            <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> MAKE XC YOURS</div><h1>Settings<span class="title-dot">.</span></h1><p class="welcome-copy">Manage your AI provider, voice and text size.</p></div><button class="outline-button" type="button" data-go-assistant>Back to assistant <span>↗</span></button></div>
+            <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> MAKE XC YOURS</div><h1>Settings<span class="title-dot">.</span></h1><p class="welcome-copy">Choose how XC speaks, listens and connects.</p></div><button class="outline-button" type="button" data-go-assistant>Back to assistant <span>↗</span></button></div>
+            <nav class="settings-filter" aria-label="Settings categories">
+              <button type="button" data-category="all" aria-pressed="true">All</button>
+              <button type="button" data-category="voice" aria-pressed="false">Voice &amp; mic</button>
+              <button type="button" data-category="connection" aria-pressed="false">AI connection</button>
+              <button type="button" data-category="personal" aria-pressed="false">Personalize</button>
+              <button type="button" data-category="devices" aria-pressed="false">Devices</button>
+              <button type="button" data-category="privacy" aria-pressed="false">Memory &amp; privacy</button>
+            </nav>
             <form id="settings-form" class="settings-grid">
               <section class="settings-card service-settings">
                 <div class="settings-card-heading">
@@ -242,6 +274,7 @@
                   <label>Flight engines<input type="range" min="0" max="100" data-mix="jets"><output></output></label>
                   <label>XC voice<input type="range" min="0" max="100" data-mix="voice"><output></output></label>
                 </details>
+                <div id="xc-tools"></div>
                 <label class="field-label size-label" for="device-enabled">Device controls</label>
                 <select class="settings-input" id="device-enabled">
                   <option value="on">Voice and typed commands</option>
@@ -254,6 +287,7 @@
                 <div class="settings-card-heading"><div class="settings-icon settings-icon-sound">⌁</div><div><span class="section-kicker">VOICE</span><h2>Choose a speaking voice</h2></div></div>
                 <div id="input-settings" hidden>
                   <label class="field-label" for="input-choice">Microphone</label>
+                  <p class="field-help" id="isolation-info">XC requests voice isolation where available and reduces steady background noise.</p>
                   <select class="settings-input" id="input-choice"><option value="">System default</option></select>
                   <p class="field-help">Return to the assistant and speak. The bars beside the microphone status show your input level.</p>
                 </div>
@@ -265,6 +299,7 @@
                 <p class="field-help" id="interrupt-help">XC ignores microphone sounds until the reply ends. Tap Stop or press Escape to interrupt.</p>
                 <label class="field-label size-label" for="voice-choice">Voice output</label>
                 <select class="settings-input" id="voice-choice" name="voice"><option value="">Default device voice</option></select>
+                <p id="welcome-route" aria-live="polite"></p>
                 <div id="cloud-voice" hidden>
                   <label class="field-label" id="speech-key-label" for="speech-key">Voice API key</label>
                   <input class="settings-input" id="speech-key" type="password" maxlength="560" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste a key or use your saved key">
@@ -282,10 +317,13 @@
                 <p class="field-help" id="voice-help"></p>
                 <div id="recording-settings"></div>
               </section>
+              <section class="settings-card"><h2>Nearby &amp; PC remote</h2><p class="about-copy">Use the same Wi-Fi or hotspot. Choose PC remote on both devices, scan the PC code first, exchange codes and compare every group. Verify on Android with an enrolled biometric, then approve media control on Windows.</p><button type="button" id="near-open" class="secondary-button">Nearby &amp; PC remote</button></section>
+              <section id="xc-integrations" class="settings-card" hidden></section>
               <section class="settings-card about-card"><div class="settings-card-heading"><div class="settings-icon settings-icon-about">X</div><div><span class="section-kicker">ABOUT XC</span><h2>Voice and privacy</h2></div></div><p class="about-copy">By default XC finishes each reply before listening again. Opening Settings, Activity or the flight game pauses the mic.</p>
+                <details class="about-copy" style="overflow-wrap:anywhere"><summary>Startup sound credit</summary>Sci-Fi UI SFX · PM_SD_UI_MAGIC_CONFIRM_4.wav · Pablo Migliorisi - Urizen Composer. Original file with a shortened playback excerpt and volume fades. https://opengameart.org/content/sci-fi-ui-sfx · OGA-BY 4.0 · https://opengameart.org/sites/default/files/archive/oga-by-40.txt</details>
                 <label class="field-label size-label" for="memory-choice">Conversation memory</label>
                 <select class="settings-input" id="memory-choice"><option value="on">Remember across sessions</option><option value="off">This session only</option></select>
-                <p class="field-help">XC stores chats on this device and shares relevant excerpts with the same AI provider. Clear in Chat erases saved history and memory.</p><div class="about-rule"></div><div class="about-meta"><span>Version</span><strong>0.18.0</strong></div><div class="about-meta"><span>Local time</span><strong id="settings-clock">--:--</strong></div></section>
+                <p class="field-help">XC stores chats on this device and shares relevant excerpts with the same AI provider. Clear in Chat erases saved history and memory.</p><div class="about-rule"></div><div class="about-meta"><span>Version</span><strong>0.22.2</strong></div><div class="about-meta"><span>Local time</span><strong id="settings-clock">--:--</strong></div></section>
               <div class="settings-actions"><span id="settings-saved" role="status"></span><button class="save-button" type="submit">Save preferences <span>↗</span></button></div>
             </form>
           </section>
@@ -311,7 +349,7 @@
         <progress max="5" value="0"></progress><small>Starting flight systems</small>
       </div>
       <div id="flight-intro">
-        <p>XC &nbsp; / &nbsp; FLIGHT &nbsp; 0.18.0</p>
+        <p>XC &nbsp; / &nbsp; FLIGHT &nbsp; 0.22.2</p>
         <h1>Blue Meridian</h1>
         <div id="flight-info" role="status">Loading flight suit…</div>
         <div id="flight-options">

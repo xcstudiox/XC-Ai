@@ -47,9 +47,22 @@ window.createXCTurns = function (ui) {
       ui.error(privateWarning);
       return;
     }
+    const offline=ui.offline?.();
     const history = ui.history();
     const saved = !audio && ui.remember?.(question);
     const localAnswer = !audio && (saved || ui.command?.(question) || ui.localAnswer(question));
+    if (offline && !audio && !localAnswer) {
+      const local=current=new AbortController();
+      ui.transient('user',question);
+      ui.busy(true);
+      try {
+        const text=await ui.localChat(question,local.signal);
+        if(current===local&&text){ui.transient('assistant',text);ui.privateReply(text);}
+      } finally {
+        if(current===local){current=null;ui.busy(false);}
+      }
+      return;
+    }
     if (!audio) ui.add("user", question, !!localAnswer && !saved);
     if (localAnswer) {
       ui.add("assistant", localAnswer, true);
@@ -58,7 +71,7 @@ window.createXCTurns = function (ui) {
     }
     // A slow model list at launch used to drop the first question into
     // offline recognition even when an API key was already set.
-    const connecting = !window.XCProvider.ready && ui.connecting?.();
+    const connecting = !offline && !window.XCProvider.ready && ui.connecting?.();
     if (connecting) {
       const start = current = new AbortController();
       ui.busy(true);
@@ -67,7 +80,7 @@ window.createXCTurns = function (ui) {
       current = null;
       ui.busy(false);
     }
-    if (!window.XCProvider.ready) {
+    if (offline || !window.XCProvider.ready) {
       // The installed Windows recognizer also works without a provider.
       if (audio && window.xcDesktop?.transcribeWav) {
         const local = current = new AbortController();
@@ -79,7 +92,10 @@ window.createXCTurns = function (ui) {
         if (current !== local) return;
         current = null;
         ui.busy(false);
-        if (words?.trim()) return send(words.trim());
+        if (words?.trim()) {
+          ui.transcript?.(words.trim());
+          return send(words.trim());
+        }
         ui.error("Windows couldn’t hear that. Check your microphone and speech language in Settings.");
         return;
       }
@@ -140,6 +156,7 @@ window.createXCTurns = function (ui) {
         // labeled transcript, never an unlabeled answer or subsequent lines.
         if (labeled.test(first) || ["anthropic","grok"].includes(window.XCProvider.provider)) {
           recognized = text;
+          ui.transcript?.(text);
           deviceTask = device(text);
           if (deviceTask) return;
         }
@@ -193,6 +210,7 @@ window.createXCTurns = function (ui) {
         if (/^transcript:\s*/i.test(transcript.trim())) {
           const only = transcript.trim().replace(/^transcript:\s*/i, "");
           if (only && only !== "[SILENCE]") {
+            ui.transcript?.(only);
             deviceTask = device(only);
             if (deviceTask) return;
             // Some audio models return the transcription alone. Ask once as text
@@ -227,6 +245,7 @@ window.createXCTurns = function (ui) {
         try { words = await window.xcDesktop.transcribeWav(audio); } catch {}
         if (turn !== current) return;
         if (words?.trim()) {
+          ui.transcript?.(words.trim());
           deviceTask = device(words.trim());
           if (deviceTask) return;
         }

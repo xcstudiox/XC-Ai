@@ -1,4 +1,32 @@
 #open-vision{pointer-events:auto;cursor:pointer;margin:0 14px 0 auto;width:40px;height:40px;display:grid;place-items:center;border:none;color:#bdeaff;background:none;padding:0}
+#xc-nearby{color:#ebfaff;background:#061727;border:1px solid #427288;border-radius:20px;width:min(92vw,490px);padding:24px;overflow:auto;max-height:92dvh;font:17px/1.45 system-ui}
+#xc-nearby::backdrop{background:#000b}
+#xc-nearby [hidden]{display:none!important}
+#xc-nearby h2{margin:0;font-size:25px}
+#xc-nearby button,#near-open{background:#113349;color:#cdf8ff;font:600 16px system-ui;border:1px solid #578599;border-radius:10px;padding:10px 16px;min-height:44px;margin:5px 0;cursor:pointer}
+#xc-nearby :focus-visible,#near-open:focus-visible{outline:2px solid cyan}
+#xc-nearby :is(input,progress,textarea){width:100%;display:block;font-size:16px}
+#xc-nearby canvas,#xc-nearby video{display:block;width:min(100%,48vh);margin:8px auto;image-rendering:pixelated}
+#xc-nearby strong{display:block;font:600 20px monospace;letter-spacing:1px;color:#80ebff}
+#n-msg{overflow-wrap:anywhere}
+#xc-nearby #n-close{color:#ffdcd9;background:#391f29}
+#xc-nearby{width:min(94vw,640px);padding:clamp(16px,4vw,34px);background:linear-gradient(130deg,#0c2639fa,#06121eff 70%);border-color:#4f869f91;box-shadow:0 25px 95px #0009}
+#xc-nearby::backdrop{background:#010811b8;backdrop-filter:blur(12px)}
+.transfer-title,#n-summary,#n-detail{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#xc-nearby .transfer-title h2{font-size:clamp(24px,5vw,32px);font-weight:550}
+#n-phase{color:#95edff;font-size:15px;letter-spacing:.05em}
+#n-phase::before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;border-radius:50%;margin-right:8px;box-shadow:0 0 9px #66dfff}
+#n-summary{display:grid;grid-template-columns:1fr 1fr 1.25fr;padding:14px 0;margin-bottom:10px;border-block:1px solid #42637b80;font-size:15px}
+#n-summary b{display:block;color:#e7f9ff;font:600 clamp(19px,3vw,26px) system-ui;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#n-summary,#xc-nearby small,.transfer-hint{color:#afc8da}
+#n-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px}
+#xc-nearby #n-roles button{display:grid;justify-items:center;gap:10px;background:#183c504d;padding:16px 5px;border-color:#4d859f91}
+#xc-nearby #n-roles button:hover{background:#21557599;border-color:#7de1ff}
+#n-roles svg{width:30px;height:30px;stroke:#82e1ff;stroke-width:1.8;fill:none;stroke-linejoin:round;stroke-linecap:round}
+#n-detail{margin-top:16px;flex-wrap:wrap}
+#xc-nearby #n-name{overflow-wrap:anywhere;font:500 18px system-ui;letter-spacing:0}
+#n-progress{accent-color:#53dcff}
+#xc-nearby #n-close{margin-top:18px;background:transparent;border-color:#567285;color:#d8ebfa}
 #open-vision:hover{color:#00e5ff;filter:drop-shadow(0 0 6px #00e5ff99)}
 #xc-vision{border:0;--a:#00e5ff;position:fixed;inset:0;margin:0;width:100vw;max-width:none;height:100dvh;max-height:none;box-sizing:border-box;padding:max(env(safe-area-inset-top),16px) max(env(safe-area-inset-right),20px) max(env(safe-area-inset-bottom),20px) max(env(safe-area-inset-left),20px);background:radial-gradient(ellipse at 32% 42%,#09293c,#050a12 72%);color:#f1faff;overflow:auto;font:17px/1.45 system-ui;text-align:left;user-select:text}
 #xc-vision[open]{display:grid;grid-template-rows:auto minmax(0,1fr);gap:16px}
@@ -24,6 +52,14 @@
 #v-stage{display:grid;place-items:center;position:relative;overflow:hidden;background:radial-gradient(circle,#0e3755 0,#071725 48%,#040b13 90%)}
 #v-feed{position:relative;min-width:0;min-height:0}
 #v-feed canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#v-ink{pointer-events:none}
+#v-feed.mirrored :is(#v-image,#v-mark){transform:scaleX(-1)}
+#v-sound{font-size:15px;color:#a4f3ff}
+#v-heard{color:#a4f3ff;font-size:16px;overflow-wrap:anywhere}
+#xc-vision #v-mic[aria-pressed=true]{border-color:#61dff7;background:linear-gradient(90deg,#52efff var(--level,0%),transparent 0) bottom/100% 4px no-repeat,#103147}
+#xc-vision #v-pen[aria-pressed=true]{border-color:#ffd37a;color:#ffd37a}
+#xc-vision button:disabled{opacity:.55}
+@media(prefers-reduced-motion:reduce){.v-lens::after{animation:none}}
 #v-mark{touch-action:none;cursor:crosshair}
 #v-welcome,#v-options,#v-review{position:absolute;inset:0;text-align:center;overflow:auto;padding:24px;align-content:center}
 #v-welcome h2,#v-stage h3{font:600 clamp(21px,2.4vw,36px)/1.15 system-ui;letter-spacing:-.025em;margin:0}

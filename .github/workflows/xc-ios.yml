@@ -1,0 +1,43 @@
+name: XC iPhone build
+on:
+  push:
+    branches: [ios/xc-0.22.2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Xcode 26 and build for iPhone
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEVELOPER_DIR="$(python3 -c 'import glob,re; print(max(glob.glob("/Applications/Xcode_26*.app"), key=lambda p: tuple(map(int,re.findall(r"[0-9]+",p))))+"/Contents/Developer")')"
+          xcodebuild -version
+          mkdir -p ios/App/App/public
+          cp -R www/. ios/App/App/public/
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir Payload
+          ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/App.app" Payload/App.app
+          test "$(plutil -extract CFBundleIdentifier raw Payload/App.app/Info.plist)" = com.xc.assistant
+          test "$(plutil -extract CFBundleShortVersionString raw Payload/App.app/Info.plist)" = 0.22.2
+          lipo -verify_arch arm64 Payload/App.app/App
+          diff -qr www Payload/App.app/public
+          ditto -c -k --keepParent Payload XC-0.22.2-unsigned.ipa
+          unzip -tq XC-0.22.2-unsigned.ipa
+          shasum -a 256 XC-0.22.2-unsigned.ipa > XC-0.22.2-unsigned.ipa.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XC-0.22.2-unsigned
+          path: XC-0.22.2-unsigned.ipa*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
