@@ -7,17 +7,17 @@ permissions:
   contents: read
 jobs:
   iphone:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Select Xcode 26 and build for iPhone
+      - name: Select Xcode and build for iPhone
         shell: bash
         run: |
           set -euo pipefail
-          export DEVELOPER_DIR="$(python3 -c 'import glob,re; print(max(glob.glob("/Applications/Xcode_26*.app"), key=lambda p: tuple(map(int,re.findall(r"[0-9]+",p))))+"/Contents/Developer")')"
+          xcodebuild -version | grep -E "^Xcode (2[6-9]|[3-9][0-9])" || export DEVELOPER_DIR="$(ls -d /Applications/Xcode_26*.app | tail -1)/Contents/Developer"
           xcodebuild -version
           mkdir -p ios/App/App/public
           cp -R www/. ios/App/App/public/
