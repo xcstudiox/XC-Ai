@@ -95,9 +95,12 @@ window.xcNeuralSpeech = (() => {
       if (remote) {
         const response = await window.XCProvider.voiceStream(remote,text,voiceId,item.request.signal);
         if (item !== current) return false;
-        if (window.MediaSource?.isTypeSupported("audio/mpeg") && audio.createMediaElementSource)
+        // Match the verified ElevenLabs sample decoder on WebViews with unreliable MP3 SourceBuffers.
+        if (remote !== "elevenlabs" && window.MediaSource?.isTypeSupported("audio/mpeg") && audio.createMediaElementSource)
           return await streamMp3(audio,item,response,rate);
-        buffer = await audio.decodeAudioData(await response.arrayBuffer());
+        const bytes = await response.arrayBuffer();
+        if (item !== current) return false;
+        buffer = await audio.decodeAudioData(bytes);
       } else {
         const data = await window.XCProvider.speech(text, voice, rate, item.request.signal);
         if (!data || item !== current) return false;

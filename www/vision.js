@@ -1,13 +1,13 @@
 window.XCVision=(()=>{
   const T=window.XCVisualTools,bridge=(action,data)=>window.xcDesktop?.vision?.(action,data);
   const panel=document.createElement('dialog');
-  panel.id='xc-vision';panel.setAttribute('aria-label','XC Vision');
+  panel.id='xc-vision';panel.setAttribute('aria-label','XC Assistant · Vision');
   panel.innerHTML=`
-    <header><strong>XC <em>VISION</em></strong><span id="v-live">Capture off</span><button id="v-stop">Close</button></header>
+    <header><strong>XC Assistant <em>· Vision</em></strong><span id="v-sound">Mic off</span><span id="v-live">Capture off</span><button id="v-stop">Close</button></header>
     <main>
       <section id="v-stage">
         <video muted playsinline hidden></video>
-        <div id="v-feed" hidden><canvas id="v-image"></canvas><canvas id="v-mark"></canvas></div>
+        <div id="v-feed" hidden><canvas id="v-image"></canvas><canvas id="v-mark"></canvas><canvas id="v-ink" aria-hidden="true"></canvas></div>
         <div id="v-welcome">
           <div class="v-lens"></div><h2>What should I look at?</h2>
           <p>Choose a source to begin. XC processes live images on this device. Sharing a still with your AI provider requires a separate approval.</p>
@@ -34,36 +34,103 @@ window.XCVision=(()=>{
             <option value="read">Read text / codes</option><option value="live">Preview only</option>
           </select>
           <button id="v-pause">Pause</button><button id="v-more">Gestures</button>
+          <button id="v-translate" aria-pressed="false" hidden>Live translation</button>
         </div>
         <div id="v-controls" class="v-row" hidden>
           <button id="v-switch">Switch camera</button><button id="v-torch" hidden>Light</button>
           <button id="v-region">Crop</button><button id="v-minus" aria-label="Zoom out">−</button><button id="v-plus" aria-label="Zoom in">+</button>
           <button id="v-reset">Reset view</button>
+          <button id="v-presence" aria-pressed="false" title="Notify when a person appears in Auto or Objects mode">Presence off</button>
         </div>
-        <div id="v-readout"><small id="v-metrics">ON DEVICE</small><p id="v-response" role="status"></p></div>
+        <div class="v-row" id="v-draw" hidden>
+          <button id="v-pen" aria-pressed="false">Trace circle</button><button id="v-circle">Add circle</button>
+          <button id="v-banana">Banana</button><button id="v-undo">Undo</button><button id="v-erase">Clear drawings</button>
+        </div>
+        <div id="v-readout"><small id="v-metrics">ON DEVICE</small><div id="v-heard" hidden></div><p id="v-response" role="status"></p></div>
         <div class="v-row" id="v-actions" hidden><button id="v-deep">Review a still with AI</button><button id="v-clear">Clear session</button></div>
-        <form><input id="v-input" aria-label="Ask XC about this view" placeholder="Ask about this view…" autocomplete="off" maxlength="1200"><button class="v-primary">Ask</button><button id="v-mic" type="button">Mic</button></form>
+        <form><input id="v-input" aria-label="Ask XC Assistant" placeholder="Ask XC or draw a banana…" autocomplete="off" maxlength="1200"><button class="v-primary">Ask</button><button id="v-mic" type="button">Mic</button></form>
       </aside>
     </main>`;
   const $=s=>panel.querySelector(s),el=k=>$('#v-'+k),click=(k,f)=>el(k).onclick=f;
   const video=$('video'),source=el('image'),markers=el('mark'),ctx=source.getContext('2d',{alpha:false});
   const text=s=>el('response').textContent=s;
   const speak=s=>{text(s);hooks.say(s.slice(0,1200));};
+  const M=window.XCMotion,pen=M.pen(),ink=el('ink'),items=[];
+  let drawing=false,mirror=false,videoCallback,latest=null,orientation='',lastStamp=0,lastOverlay=0,expiry;
+  function redraw(){
+    M.paint(ink,items,pen.path);
+    el('undo').disabled=el('erase').disabled=!items.length;
+  }
+  function trace(on){
+    drawing=on;pen.reset();redraw();el('pen').setAttribute('aria-pressed',String(on));
+    el('pen').textContent=on?'Stop tracing':'Trace circle';
+    if(on){
+      setMode('hands',{target:'hand'});
+      text('Hand tracking on. Point with one index finger and slowly trace a circle. Use Add circle without tracking.');
+    }else if(mode==='hands')setMode('live');
+  }
+  function annotate(item){
+    if(kind!=='camera')return 'Choose Use camera first.';
+    if(review)return 'Finish or cancel the current review first.';
+    if(item==='undo')items.pop();
+    else if(item==='remove'){
+      const n=items.map(i=>i.type).lastIndexOf('banana');
+      if(n<0)return 'No banana in this view.';
+      items.splice(n,1);
+    }else if(item==='clear')items.length=0;
+    else{
+      if(items.length>=16)items.shift();
+      items.push(typeof item==='string'?{type:item,x:.5,y:.5,r:.18}:item);
+    }
+    pen.reset();redraw();
+    return item==='clear'?'Drawings cleared.':item==='undo'?'Undone.':item==='remove'?'Banana removed.':
+      (item==='banana'?'Banana':'Circle')+' added as a local 2D overlay.';
+  }
+  function art(q){
+    const m=q.match(/^(?:please )?(?:draw|show|add|place) (?:me )?(?:a |an |the )?(banana|circle)(?: (?:here|on (?:my |the )?(?:screen|camera)))?$/);
+    return m?.[1]||(/^(?:remove|erase|delete) (?:the )?banana$/.test(q)?'remove':/^(?:undo|undo (?:that|drawing))$/.test(q)?'undo':/^(?:clear|erase) (?:all )?(?:drawings|annotations|overlays)$/.test(q)?'clear':'');
+  }
   const full=()=>({x:0,y:0,w:1,h:1});
   let hooks,stream,kind,engine,ocr,job,sequence=0,revision=0,epoch=0,raf,next=0,lastFrame=0,mode='auto',prefs={};
   let crop=full(),down,pinch,selecting=false,ask='',pending='',focus={},data={},last=null,previous=null,
     paused=false,faceConsent=false,review,cloud,answer='',acquired=0,lost=false,frameTime=100,gesture,index=0;
   const active=()=>panel.open;
+  let personSeen=null;
+  function heard(words){
+    if(!active()||review)return;
+    el('heard').hidden=!words;
+    el('heard').textContent=words?'You · '+words:'';
+    el('readout').scrollTop=0;
+  }
+  function micState({enabled,listening,detecting,noSignal,error,starting,stopping,busy,recording}){
+    const button=el('mic');
+    const live=enabled&&listening&&!stopping&&!recording;
+    const status=stopping?'Speaking':error?'Mic error':recording?'Recording':!enabled?'Mic off':
+      detecting?'Hearing you':busy?'Thinking…':starting?'Starting mic…':
+      !live?'Mic waiting':noSignal?'No signal':'Listening';
+    el('sound').textContent=status;
+    button.textContent=stopping?'Stop':error?'Retry':!enabled?'Mic off':live&&!noSignal?'Mic on':'Pause';
+    button.title=stopping?'Stop reply':error?'Retry microphone':enabled?'Pause automatic listening':'Enable automatic listening';
+    button.setAttribute('aria-label',button.title);
+    button.setAttribute('aria-pressed',String(enabled&&!stopping));
+    if(!live)button.style.removeProperty('--level');
+    if(active()&&error&&!review)text(error);
+  }
+  function level(value){
+    if(active())el('mic').style.setProperty('--level',Math.round(Math.min(1,value)*100)+'%');
+  }
   const report=boxes=>{if(kind==='screen'&&window.xcDesktop)bridge('boxes',boxes.map(b=>({...b,x:crop.x+b.x*crop.w,y:crop.y+b.y*crop.h,w:b.w*crop.w,h:b.h*crop.h})));};
   function show(){
     if(active())return;
     panel.showModal();document.body.classList.add('in-vision');text('Try “Highlight my phone” or “Read this document”.');
+    hooks.resumeMic?.();
     el('screen').hidden=!navigator.mediaDevices?.getDisplayMedia;
     el('camera').disabled=!navigator.mediaDevices?.getUserMedia;
   }
   function controls(live){
     for(const k of ['tools','controls','actions','feed'])el(k).hidden=!live;
     el('welcome').hidden=live;el('sources').hidden=true;el('source').replaceChildren();
+    el('draw').hidden=kind!=='camera';
     el('switch').hidden=kind!=='camera';el('torch').hidden=true;
     el('stop').textContent=live?'Stop & close':'Close';
     el('live').textContent=live?(kind==='camera'?'Camera on':'Sharing screen'):'Capture off';
@@ -75,11 +142,16 @@ window.XCVision=(()=>{
     el('options').hidden=true;el('mode').value=mode;
   }
   function invalidate(){
+    window.XCTranslate?.reset();
+    latest=null;clearTimeout(expiry);pen.reset();redraw();
     revision++;next=0;acquired=performance.now();data={};lost=false;index=0;
     engine?.postMessage({clear:true});report([]);markers.width=markers.width;
     cloud?.abort();cloud=null;dismiss();
   }
   function clear(){
+    personSeen=null;el('presence').textContent='Presence off';el('presence').setAttribute('aria-pressed','false');
+    el('heard').textContent='';el('heard').hidden=true;
+    items.length=0;drawing=false;el('pen').setAttribute('aria-pressed','false');el('pen').textContent='Trace circle';
     invalidate();ocr?.stop();ocr=null;engine?.terminate();engine=null;job=null;
     pending=ask=answer='';last=previous=null;focus={};crop=full();selecting=paused=faceConsent=false;
     el('pause').textContent='Pause';el('region').textContent='Crop';el('input').value='';
@@ -88,6 +160,8 @@ window.XCVision=(()=>{
     el('metrics').textContent='ON DEVICE';text('Visual context cleared.');
   }
   function release(){
+    if(videoCallback!=null)video.cancelVideoFrameCallback?.(videoCallback);
+    videoCallback=null;orientation='';lastStamp=lastOverlay=0;frameTime=100;
     epoch++;cancelAnimationFrame(raf);stream?.getTracks().forEach(t=>t.stop());stream=null;
     video.srcObject=null;kind='';clear();controls(false);bridge('stop');
     source.width=markers.width=1;el('camera').disabled=false;el('screen').disabled=false;
@@ -123,7 +197,9 @@ window.XCVision=(()=>{
       await video.play();
       if(epoch!==session)throw Error();
       controls(true);el('torch').hidden=!caps.torch;el('torch').textContent='Light';
-      setMode('auto');tick();
+      mirror=kind==='camera'&&track.getSettings?.().facingMode==='user';
+      el('feed').classList.toggle('mirrored',mirror);
+      el('presence').hidden=kind!=='camera';hooks.record?.();setMode('auto');tick();
       text('Tap a target to follow it. Drag a crop to limit the view.');
       if(wanted&&!/^(?:open|activate|start|turn on) (?:my |the )?(?:camera|vision)/i.test(wanted)){
         const result=command(wanted);if(result)speak(result);
@@ -156,18 +232,20 @@ window.XCVision=(()=>{
     }catch{text('Camera switching is unavailable.');}
   }
   function setMode(value,target={}){
+    if(drawing&&value!=='hands'){drawing=false;el('pen').setAttribute('aria-pressed','false');el('pen').textContent='Trace circle';}
     if(mode==='read'&&value!=='read'){ocr?.stop();ocr=null;}
     if(mode==='face'&&value!=='face'){engine?.terminate();engine=null;job=null;}
     invalidate();mode=value;el('mode').value=value;focus=target;paused=false;el('pause').textContent='Pause';
     if(mode!=='face')faceConsent=false;
     if(mode==='live')el('metrics').textContent='PREVIEW ONLY';
+    if(!drawing&&el('gesture').checked)gesture=T.gestures(shortcut);
   }
   function pause(value){
     paused=value;el('pause').textContent=paused?'Resume':'Pause';
     invalidate();el('metrics').textContent=paused?'SCANNING PAUSED':'ON DEVICE';
   }
   function reframe(r){
-    crop=r;setMode('auto');text('View adjusted. Select an object or ask a question.');
+    items.length=0;crop=r;setMode('auto');text('View adjusted. Select an object or ask a question.');
   }
   function zoom(factor){
     const ratio=Math.min(1/crop.w,1/crop.h,Math.max(.12/crop.w,.12/crop.h,factor));
@@ -181,7 +259,7 @@ window.XCVision=(()=>{
     text('Checking the selection…');navigator.vibrate?.(12);
   }
   function shortcut(name,pt){
-    if(review||!el('gesture').checked||!el('options').hidden)return;
+    if(drawing||review||!el('gesture').checked||!el('options').hidden)return;
     const action=prefs[name]||T.defaults[name],boxes=data.boxes||[];
     if(action==='Pause'||action==='Resume')pause(action==='Pause');
     else if(action==='Select')select(pt);
@@ -198,33 +276,50 @@ window.XCVision=(()=>{
     const scale=Math.min(1,(kind==='screen'?2048:1600)/Math.max(w*crop.w,h*crop.h));
     const dw=Math.max(1,Math.round(w*crop.w*scale)),dh=Math.max(1,Math.round(h*crop.h*scale));
     if(source.width!==dw||source.height!==dh){
-      source.width=markers.width=dw;source.height=markers.height=dh;
-      if(data.boxes)invalidate();
+      source.width=markers.width=ink.width=dw;source.height=markers.height=ink.height=dh;
+      redraw();
     }
     const stage=el('stage'),size=Math.min(stage.clientWidth/dw,stage.clientHeight/dh);
     el('feed').style.width=dw*size+'px';el('feed').style.height=dh*size+'px';
     ctx.drawImage(video,crop.x*w,crop.y*h,crop.w*w,crop.h*h,0,0,dw,dh);
   }
-  function tick(t=performance.now()){
+  // Replace the pending timestamp and preview pixels together. Only the active
+  // job owns a bitmap, so slow inference cannot build up a queue.
+  function pump(){
+    if(!latest||job||!stream||review||selecting||performance.now()<next)return;
+    if((paused||mode==='live')&&!el('gesture').checked||paused&&drawing)return;
+    const t=latest;latest=null;
+    if(performance.now()-t<450)scan(t);
+  }
+  function tick(t=performance.now(),meta){
     if(!stream)return;
-    raf=requestAnimationFrame(tick);
+    if(video.requestVideoFrameCallback)videoCallback=video.requestVideoFrameCallback(tick);
+    else raf=requestAnimationFrame(tick);
     if(video.readyState<2||!video.videoWidth||review)return;
-    if(t-lastFrame>15){frame();lastFrame=t;}
-    if(!job&&t>=next&&(!paused&&mode!=='live'||el('gesture').checked)&&!selecting)scan(t);
+    const stamp=meta?.presentationTime??t;
+    if(!meta&&t-lastFrame<30||stamp<=lastStamp)return;
+    const size=video.videoWidth+'x'+video.videoHeight;
+    if(orientation&&orientation!==size){
+      crop=full();items.length=0;focus={};last=previous=null;invalidate();
+    }
+    orientation=size;lastFrame=t;lastStamp=stamp;
+    frame();latest=stamp;pump();
   }
   async function scan(t){
-    const current=job={rev:revision,id:++sequence};
+    const current=job={rev:revision,id:++sequence,t,start:performance.now()};
     const q={id:sequence,token:revision,...(!paused?focus:{}),
       objects:!paused&&!focus.track&&!focus.point&&!focus.color&&['objects','auto','room','outfit'].includes(mode),
-      hands:el('gesture').checked||!paused&&(mode==='hands'||!!focus.held),
+      force:true,hands:drawing||el('gesture').checked||!paused&&(mode==='hands'||!!focus.held),
       face:!paused&&mode==='face'&&faceConsent,code:!paused&&mode==='read'};
     try{
       if(!engine){
         engine=new Worker('vision-worker.js');
-        engine.onerror=()=>failed(job?.rev??revision);
+        const owner=engine;
+        engine.onerror=()=>{if(engine===owner)failed(job?.rev??revision);};
         engine.onmessage=({data:d})=>finish(d);
       }
-      const max=Math.min(1,(frameTime>220?448:640)/Math.max(source.width,source.height));
+      const limit=q.code||q.point?768:frameTime>170?320:frameTime>80?448:576;
+      const max=Math.min(1,limit/Math.max(source.width,source.height));
       const bitmap=await createImageBitmap(source,{resizeWidth:Math.max(1,Math.round(source.width*max)),resizeHeight:Math.max(1,Math.round(source.height*max))});
       if(job!==current||revision!==current.rev){bitmap.close();if(current===job)job=null;return;}
       current.t=t;
@@ -233,7 +328,7 @@ window.XCVision=(()=>{
         current.ocr=(ocr||=T.reader()).recognize(copy,focus.match).catch(()=>null);
         current.full=copy;
       }
-      engine.postMessage({...q,bitmap},[bitmap]);
+      try{engine.postMessage({...q,bitmap},[bitmap]);}catch(e){bitmap.close();throw e;}
     }catch{if(current===job)failed(current.rev);}
   }
   function failed(rev){
@@ -249,12 +344,23 @@ window.XCVision=(()=>{
     job=null;
     if(current.rev!==revision||review||!stream)return;
     if(d.error)return failed(revision);
-    const now=performance.now();frameTime=frameTime*.8+Math.min(550,now-current.t)*.2;
-    next=now+(current.ocr?1150:Math.max(12,Math.min(185,95-frameTime*.6))+(navigator.connection?.saveData?100:0));
+    const now=performance.now();
+    frameTime=frameTime*.65+Math.min(600,now-current.start)*.35;
+    next=current.ocr?now+1150:current.start+Math.max(drawing?32:52,Math.min(140,frameTime*.82))+(navigator.connection?.saveData?70:0);
+    if(!current.ocr && now-current.t>650){
+      pen.reset();redraw();report([]);markers.width=markers.width;data={};last=previous=null;
+      el('metrics').textContent='Slow frame skipped · '+Math.round(now-current.t)+' ms';
+      pump();return;
+    }
     if(current.ocr){
       d.boxes=doc?.boxes||[];d.text=doc?.text;
       if(d.code?.box)d.boxes.push(d.code.box);
       d.docError=!doc;
+    }
+    if(personSeen&&kind==='camera'&&!paused&&['auto','objects'].includes(mode)&&
+      personSeen(d.boxes.some(b=>b.label==='person'),now)){
+      text('Person detected in camera view. Identity unknown.');
+      window.XCAudio?.event('notify');
     }
     if(focus.point){
       delete focus.point;
@@ -273,14 +379,26 @@ window.XCVision=(()=>{
       text('Target out of view. Looking for it again.');lost=true;
     }
     data=d;
+    if(current.ocr&&mode==='read'&&!paused&&!review)window.XCTranslate?.scan(d.text||'');
     if(!selecting){
       T.render(markers,d,now-acquired);report(d.boxes);
     }
     const status=paused?'Paused':mode==='read'?d.code?'Code read':'English OCR':
       mode==='face'?d.face?'Face mesh · '+d.face.length+' points':'No face in view':
       mode==='hands'?d.hands.length+' hands':T.summary(d.boxes)||'No matches';
-    el('metrics').textContent=status+'  ·  '+Math.round(now-current.t)+' ms';
-    if(el('gesture').checked)gesture(d.hands?.[0]);
+    const end=performance.now(),fps=lastOverlay?1000/(end-lastOverlay):0;
+    lastOverlay=end;
+    el('metrics').textContent=status+' · '+Math.round(end-current.t)+' ms · '+Math.round(d.inferenceMs||0)+' ms worker · '+fps.toFixed(1)+' fps'+(d.brightness<42?' · Low light':'');
+    clearTimeout(expiry);
+    if(!current.ocr)expiry=setTimeout(()=>{
+      if(revision!==current.rev||!stream||review||selecting)return;
+      report([]);markers.width=markers.width;data={};pen.reset();redraw();last=previous=null;
+    },750);
+    if(drawing&&!paused&&!selecting){
+      const done=pen.sample(d.hands?.[0],d.handScores?.[0],end,ink.width,ink.height,mirror);
+      if(done)text(annotate(done));else redraw();
+    }else if(el('gesture').checked&&!drawing)gesture(d.hands?.[0]);
+    queueMicrotask(pump);
     if(focus.reply&&!paused&&revision===current.rev&&job===null){
       const question=focus.reply;
       delete focus.reply;
@@ -312,7 +430,7 @@ window.XCVision=(()=>{
     return 'From this angle, I can identify '+sides+'.'+(/organi|hazard|recommend|analy/.test(q)?' Review a still for more detailed advice.':'');
   }
   function reviewStill(question){
-    if(!stream||source.width<=1)return text('Wait for the first camera or screen frame.');
+    if(!stream||source.width<=1||!lastStamp||performance.now()-lastStamp>1500)return text('Wait for the first camera or screen frame.');
     const ai=window.XCProvider;
     if(!ai.ready||ai.unavailable)return text('Connect an image-capable AI provider in Settings to get a detailed answer. Local tools are still available.');
     const still=document.createElement('canvas'),scale=Math.min(1,1440/Math.max(source.width,source.height));
@@ -392,6 +510,7 @@ window.XCVision=(()=>{
       const msg=screenRE.test(q)?'Choose Share screen, then select a source.':'Choose Use camera to allow live vision.';
       text(msg);return msg;
     }
+    if(art(q))return annotate(art(q));
     if(/(?:summari[sz]e|translate|explain|solve|troubleshoot|advise|recommend|where to click|which app|analy[sz]e my code|how do i (?:solve|fix))/.test(q)&&!faceRE.test(q)&&!outfitRE.test(q)){
       if(screenRE.test(q)&&kind!=='screen')return 'Stop the camera and choose Share screen to switch sources.';
       ask=q;reviewStill(q);return '';
@@ -437,7 +556,12 @@ window.XCVision=(()=>{
     text('Checking the current view…');return '';
   }
   function plan(raw){
-    const q=raw.toLowerCase();
+    const q=raw.toLowerCase().replace(/^(?:hey |hi )?(?:xc|xec)[, ]+/,'').replace(/[?.!]+$/,'').trim();
+    if(art(q)&&(active()||['banana','circle'].includes(art(q))))return {private:true,execute:async()=>command(raw)};
+    if(active()&&/^(?:what (?:am i looking at|is in front of me|do you see|can you see)|what['’]s in front of me|describe (?:the |my )?(?:scene|view|surroundings))$/.test(q))
+      return {private:true,execute:async()=>command('what can you see')};
+    if(active()&&!/\b(this|that|my|camera|visible|screen|view|holding|see|here|in front|these|those|it|its|vision|face|outfit|document|gestures?|zoom|highlight|track|sharing|capture|scan|scanner|selection|session|surroundings|workspace|desk|room|pointing|left|right|previous|context|receipt|codes?|barcode|qr|text|objects?|hands?)\b/.test(q)&&
+      !/^(?:pause|resume)(?: scanning)?$/.test(q)&&!faceRE.test(q)&&!outfitRE.test(q))return null;
     if(!active()&&/\b(?:how (?:does|do)|what (?:is|are)|explain|history of)\b.*\b(?:camera|facial recognition|vision)\b/.test(q)&&!/my camera|look at/.test(q))return null;
     if(!active()&&!screenRE.test(q)&&!faceRE.test(q)&&!outfitRE.test(q)&&
       !/\b(?:camera[s]?|vision mode|live vision|open vision|can you see me|what can you see|look at this|what am i holding|in my hand|highlight|track my|enable gesture|activate gesture|find my (?:wallet|phone|keyboard|mouse)|my room|on my desk|my workspace|how many objects|read this|scan this|this document|this equation|this page|this text)\b/.test(q))return null;
@@ -455,18 +579,28 @@ window.XCVision=(()=>{
     click('clear',()=>{hooks.stopReply();clear();});click('camera',()=>capture('camera'));
     click('screen',sources);click('share',()=>capture('screen',el('source').value));
     click('switch',switchCamera);click('mic',()=>hooks.mic());
-    const mic=document.querySelector('#mic-button');
-    function syncMic(){
-      const label=mic.getAttribute('aria-label');
-      el('mic').textContent=label==='Stop reply'?'Stop':mic.getAttribute('aria-pressed')==='true'?'Mic on':'Mic off';
-      el('mic').title=label;el('mic').setAttribute('aria-label',label);
-    }
-    new MutationObserver(syncMic).observe(mic,{attributes:true,attributeFilter:['aria-label','aria-pressed']});syncMic();
+    el('translate').hidden=!window.xcDesktop?.localChat;
+    click('translate',()=>{
+      if(window.XCTranslate?.active()){window.XCTranslate.reset();text('Translation stopped.');return;}
+      if(!window.XCTranslate?.ready())return text('Enable Local chat in Assistant tools first.');
+      setMode('read');window.XCTranslate.start();text('Reading English text locally…');
+    });
+    click('presence',()=>{
+      if(kind!=='camera'||!stream)return;
+      personSeen=personSeen?null:window.XCCompanion.presenceGate();
+      el('presence').setAttribute('aria-pressed',String(!!personSeen));
+      el('presence').textContent=personSeen?'Presence on':'Presence off';
+      if(personSeen)setMode('auto');
+      text(personSeen?'Person alerts in Auto and Objects mode. No identity matching.':'Person alerts off.');
+    });
+    el('sound').setAttribute('role','status');
     click('torch',async()=>{
       const t=stream.getVideoTracks()[0],torch=!t.getSettings().torch;
       try{await t.applyConstraints({advanced:[{torch}]});el('torch').textContent=torch?'Light off':'Light';}
       catch{text('This camera cannot change its light.');}
     });
+    click('pen',()=>trace(!drawing));
+    for(const [id,item] of Object.entries({banana:'banana',circle:'circle',undo:'undo',erase:'clear'}))click(id,()=>text(annotate(item)));
     click('pause',()=>pause(!paused));click('deep',()=>reviewStill());
     click('approve',approve);click('decline',dismiss);click('back',dismiss);
     click('more',()=>{dismiss();el('options').hidden=false;});
@@ -489,12 +623,11 @@ window.XCVision=(()=>{
     }
     $('form').onsubmit=e=>{
       e.preventDefault();const q=el('input').value.trim();if(!q)return;el('input').value='';
-      hooks.stopReply();
-      if(plan(q)||!stream){const s=command(q);if(s)speak(s);}
-      else{ask=q;reviewStill(q);}
+      if(review){text('Finish or cancel the current review first.');el('input').value=q;return;}
+      hooks.ask(q);
     };
     const pointers=new Map();
-    function at(e){const r=markers.getBoundingClientRect();return {x:Math.min(.999,Math.max(0,(e.clientX-r.x)/r.width)),y:Math.min(.999,Math.max(0,(e.clientY-r.y)/r.height))};}
+    function at(e){const r=markers.getBoundingClientRect();return M.map((e.clientX-r.x)/r.width,(e.clientY-r.y)/r.height,mirror);}
     function gap(){const [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y);}
     function box(pt){return {x:Math.min(down.x,pt.x),y:Math.min(down.y,pt.y),w:Math.abs(pt.x-down.x),h:Math.abs(pt.y-down.y)};}
     markers.onpointerdown=e=>{
@@ -524,5 +657,9 @@ window.XCVision=(()=>{
       down=null;
     };
   }
-  return {init,plan,close,get active(){return active();}};
+  function visibleText(){
+    if(!active()||!stream||review||mode!=='read'||paused||performance.now()-lastOverlay>3000)return '';
+    return String(data.text||'').trim().slice(0,3000);
+  }
+  return {init,plan,close,heard,micState,level,visibleText,reply(s){if(active()&&!review)text(s);},get active(){return active();}};
 })();

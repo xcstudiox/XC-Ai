@@ -27,6 +27,22 @@
     };
   };
 
+  // A soft downward expander cleans the pre-roll and pauses without moving
+  // the speech trigger. Look ahead one frame to preserve weak consonants.
+  function clean(frames, sampleRate, noise) {
+    const levels=frames.map(rms);
+    let gain=.2;
+    for(let i=0;i<frames.length;i++){
+      const level=Math.max(levels[i],levels[i+1]||0);
+      const ratio=level/Math.max(.0002,noise);
+      const target=.18+.82*Math.max(0,Math.min(1,(ratio-1.1)/1.5));
+      const step=1-Math.exp(-1/(sampleRate*(target>gain?.002:.075)));
+      for(let j=0;j<frames[i].length;j++){
+        gain+=(target-gain)*step;
+        frames[i][j]*=gain;
+      }
+    }
+  }
   function wav(frames, sampleRate) {
     const length = frames.reduce((n, frame) => n + frame.length, 0);
     const bytes = new Uint8Array(44 + length * 2);
@@ -114,7 +130,7 @@
       quiet = speech = duration = peak = 0;
       recent = [];
       if (discard) onQuiet?.();
-      else onAudio(wav(utterance, sampleRate));
+      else { clean(utterance,sampleRate,floor);onAudio(wav(utterance, sampleRate)); }
     }
     return frame => {
       const ms = frame.length * 1000 / sampleRate;
@@ -254,6 +270,8 @@
           return;
         }
         const audio = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+        if(navigator.mediaDevices?.getSupportedConstraints?.().voiceIsolation)
+          audio.voiceIsolation={ideal:true};
         // Electron's local URL gets a new port at launch. Resolve the saved
         // microphone label to this origin's device id each time capture starts.
         const label = callbacks.inputLabel?.();
@@ -268,6 +286,7 @@
         current.stream = stream;
         const track = stream.getAudioTracks()[0];
         if (!track || track.readyState==="ended") return fail("Microphone disconnected. Reconnecting…",true);
+        callbacks.onIsolation?.(track.getSettings?.().voiceIsolation===true);
         if (track.getCapabilities?.().echoCancellation?.includes?.("all")) {
           await track.applyConstraints({ echoCancellation: "all", noiseSuppression: true, autoGainControl: true }).catch(() => {});
           if (current !== session) return;

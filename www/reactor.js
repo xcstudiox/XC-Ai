@@ -7,7 +7,7 @@ window.createXCReactor = function (stage, choice, save, initial = {}, saveMix = 
     else if (Number.isFinite(initial?.[key])) mix[key] = Math.min(100, Math.max(0,initial[key]));
   }
   const buses = {}, last = new Map(), sounding = new Map();
-  let ctx, main, bed, motor, noise, rotor, previous, panel, asleep, shutting = false, lastMod = -1;
+  let readyCue, ctx, main, bed, motor, noise, rotor, previous, panel, asleep, shutting = false, lastMod = -1;
   const output = () => mix.mute ? 0 : mix.master / 100;
   const preset = () => choice.value === 'off' ? 0 : choice.value === 'normal' ? 1 : .57;
   const flight = () => document.body.classList?.contains('in-flight');
@@ -71,39 +71,18 @@ window.createXCReactor = function (stage, choice, save, initial = {}, saveMix = 
     const bell = (...p) => tone(name,'notify',...p);
     switch(name) {
       case 'ignite':
-        arc(98,39,1.75,.42,.045);
-        arc(480,105,.32,.26,.01,0,.9);
-        arc(1500,330,.12,.28,.003,.09,1.8);
+      case 'ready': {
+        if(!readyCue||!preset())break;
+        const src=ctx.createBufferSource(),env=gain(buses.notify,.38);
+        src.buffer=readyCue;src.connect(env);
+        // Let the licensed confirmation cue resolve beneath the spoken greeting.
+        env.gain.setValueAtTime(name==="ignite"?.23:.38,ctx.currentTime);
+        env.gain.linearRampToValueAtTime(name==="ignite"?0:.16,ctx.currentTime+(name==="ignite"?.65:1.35));
+        sounding.set(name,new Set([{src,env}]));
+        src.onended=()=>{src.disconnect();env.disconnect();};
+        if(name==="ignite")src.start(0,0,.66);else src.start();
         break;
-      case 'ring':
-        arc(138,370,1.28,.063,.18);
-        arc(320,4800,1.3,.13,.41,0,3);
-        arc(190,60,.42,.24);
-        break;
-      case 'charge':
-        arc(54,107,4.15,.105,2.7);
-        arc(178,722,4.1,.037,3.19);
-        arc(220,3800,4.1,.13,3.4,0,5);
-        break;
-      case 'core':
-        arc(106,44,1.55,.35,.032);
-        arc(2700,390,.67,.19,.017,0,3.8);
-        arc(260,521,1.86,.048,.41,.07);
-        arc(508,1049,1.93,.019,.66,.1);
-        break;
-      case 'seal':
-        arc(190,52,.72,.24,.023);
-        arc(1800,188,.54,.31,.055,.03,1.2);
-        arc(4700,1410,.124,.24,.004,.49,2.1);
-        arc(118,48,.43,.32,.006,.51);
-        arc(406,1710,1.28,.085,.73,.04,5);
-        break;
-      case 'ready':
-        arc(89,48,.95,.27,.012);
-        bell(552,554,.47,.078,.014);
-        bell(831,830,.76,.066,.016,.16);
-        bell(1662,1660,.31,.012,.007,.16);
-        break;
+      }
       case 'rotation': arc(164,112,.55,.031,.074); break;
       case 'spark': arc(6100,1030,.095,.101,.004,0,1.8); arc(2450,990,.05,.061,.001,.042,.95); break;
       case 'tick': arc(3200,1300,.043,.048,.002,0,4); break;
@@ -252,6 +231,9 @@ window.createXCReactor = function (stage, choice, save, initial = {}, saveMix = 
       seed=(Math.imul(1664525,seed)+1013904223)>>>0;
       samples[i]=seed/2147483648-1;
     }
+    // Offline confirmation. See the attribution in Settings and the release notes.
+    fetch('./assets/xc-ready.wav').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b))
+      .then(buffer=>{readyCue=buffer;}).catch(()=>{ /* A missing cue must never block startup. */ });
     // Original XC motor sample. Play the start once and loop the aligned sustain only.
     api.ready = fetch('./assets/reactor.wav').then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(buffer=>{
       if (shutting) return;

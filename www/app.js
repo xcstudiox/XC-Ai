@@ -58,7 +58,7 @@
   }
   let messages = savedMessages();
   let pendingSave = 0, receivedAtBoot = false;
-  let voiceInput = null;
+  let voiceInput = null, companion, extras;
   let speechQueue = [];
   let speaking = false, replyStarted = false;
   const protectedReply = () => replyStarted && preferences.interrupt !== true;
@@ -254,9 +254,10 @@
       resting: ["IDLE", !online() ? "AI disconnected · Local mode" : handsFree && !micError ? "Listening for your voice" : "Microphone paused"],
       listening: ["LISTENING", "I’m listening"],
       thinking: ["THINKING", heardText || "Processing your question…"],
-      speaking: ["SPEAKING", spokenPhrase || (isListening ? "Speak to interrupt" : "Speaking")]
+      speaking: ["SPEAKING", isListening ? "Speak to interrupt" : "XC voice"]
     };
-    const [status, caption] = states[mode] || states.idle;
+    const [status, caption] = companion?.offline()&&['idle','offline','resting'].includes(mode)
+      ? ['LOCAL CHAT','Qwen · This PC'] : states[mode] || states.idle;
     if (els.voiceStatus.textContent !== status) els.voiceStatus.textContent = status;
     els.orbCaption.textContent = (mode === "idle" || mode === "offline") && lastCaption ? lastCaption : caption;
   }
@@ -348,12 +349,14 @@
     const selected = els.provider.value;
     const { variable } = ai.providers[selected];
     const active = ai.provider === selected;
-    const connected = online();
+    const configured=online() && !ai.verified;
+    const connected=online() && ai.verified;
     els.serviceDot.className = "status-dot " + (connected ? "online" : "offline");
     els.settingsServiceDot.className = "status-dot " + (active && connected ? "online" : "offline");
-    els.serviceState.textContent = connected ? ai.title + " ready" : ai.ready ? "AI unavailable" : "Connect AI";
-    els.serviceCaption.textContent = connected ? "Connected" : "Open Settings";
-    els.settingsServiceCopy.textContent = detail || (active && !connected ? "Provider unavailable. Ask again to retry or test your key." : active ? "Connected to " + ai.model :
+    els.serviceState.textContent = connected ? ai.title+" ready" : configured ? ai.title+" configured" : ai.ready ? ai.title+" unavailable" : "Connect AI";
+    els.serviceCaption.textContent = connected ? "Reply verified" : configured ? "Awaiting first reply" : ai.ready ? "Ask again to retry" : "Open Settings";
+    els.settingsServiceCopy.textContent = detail || (active && configured ? "Key loaded. Ask a question or test to verify replies." :
+      active && !connected ? "Provider unavailable. Ask again to retry or test your key." : active ? "Reply verified · " + ai.model :
       ai.ready ? ai.title + " is active. Test a key to switch." : "Enter your key to connect.");
     $("#api-key-label").textContent = variable;
     els.key.name = variable;
@@ -369,6 +372,7 @@
     const slot=test && slotPicker.value ? Number(slotPicker.value) : undefined;
     cancelRemoval();
     lockKeys(true);
+    els.serviceCaption.textContent="Checking…";
     els.settingsServiceCopy.textContent = "Checking " + ai.providers[provider].title + "…";
     try {
       const models = await ai.connect(value, test, provider, slot, (index,total)=>{
@@ -391,7 +395,7 @@
     } catch (error) {
       connectionFailed = !ai.ready && !test;
       const message = error.name === "TimeoutError" ? "Connection timed out. Try again." : error.message;
-      setServiceState(message + (ai.ready ? " " + ai.title + " is still active." : ""));
+      setServiceState(message + (ai.ready && !ai.unavailable ? " Current selection unchanged." : ""));
       els.settingsServiceDot.className = "status-dot offline";
       return false;
     } finally {
@@ -402,7 +406,7 @@
 
   function getAvailableVoices() {
     if (!("speechSynthesis" in window)) return [];
-    return window.speechSynthesis.getVoices();
+    return window.speechSynthesis.getVoices().filter(v=>v.localService);
   }
 
   let voiceCheck;
@@ -422,11 +426,12 @@
   }
   async function testSpeechKey() {
     const provider = voiceService();
-    if (!provider || voiceCheck || els.testKey.disabled) return false;
+    if (!provider || voiceCheck || (provider === "grok" && els.testKey.disabled)) return false;
     const id = $("#speech-id").value.trim();
     const status = $("#speech-status");
     const context = window.xcNeuralSpeech.unlock();
     if (!context) { status.textContent = "Audio is unavailable on this device."; return false; }
+    if (!window.XCAudio?.voiceVolume) { status.textContent = "Unmute XC and raise master and voice volume before testing."; return false; }
     const request = voiceCheck = new AbortController();
     lockVoiceForm(true);
     stopSpeech();
@@ -444,6 +449,7 @@
       if(provider===els.provider.value) await loadSavedKeys();
       status.textContent = ai.speechProviders[provider].title + " voice ready." +
         (ai.persistent ? "" : " Key available for this session only.");
+      updateVoiceSettings();
       window.xcNeuralSpeech.preview(sample, preferences.rate);
       return true;
     } catch (err) {
@@ -485,6 +491,11 @@
         service === "fish" ? "FISH_API_KEY also works. Use the 32-character voice ID to choose a specific voice." :
         "Use an ElevenLabs voice ID or leave it blank for the preset voice.";
     }
+    const choice=els.voiceChoice.value;
+    const name=info?.title || (choice.startsWith("gemini:")?"Gemini "+choice.slice(7):"");
+    $("#welcome-route").textContent=name
+      ? (preferences.voice===choice?"Startup and greeting use ":"Save to use ")+name+". Your greeting, including your chosen name and local time, goes to this service. No device voice fallback."
+      : choice==="recordings"?"Only your saved greeting plays.":"For spoken startup and greetings, choose ElevenLabs or another AI voice. Device speech stays off during startup.";
     const recorded = els.voiceChoice.value === "recordings";
     $("#recording-settings").hidden = !recorded && els.voiceChoice.value !== "device:default";
     els.voiceRate.hidden = recorded;
@@ -494,7 +505,7 @@
       : recorded
       ? "Only your recordings play. Other answers appear on the orb and in Chat."
       : els.voiceChoice.value === "device:default"
-        ? "XC plays your matching recordings first and speaks new answers with the device’s built-in synthesizer."
+        ? "Matching recordings first, then the best available installed voice. Choose a cloud voice for spoken online replies."
         : "Synthesized speech. Gemini voices use the network and may take longer.";
   }
 
@@ -502,7 +513,7 @@
     const voices = window.xcAndroid ? [] : getAvailableVoices();
     const selected = view === "settings" ? els.voiceChoice.value : "";
     els.voiceChoice.replaceChildren(
-      new Option("Fast device voice · Synthesized", "device:default"),
+      new Option("Best installed voice or recordings", "device:default"),
       new Option("My recordings only", "recordings")
     );
     if ((ai.provider || preferences.provider) === "gemini") {
@@ -544,10 +555,36 @@
     updateMicControl();
   }
 
+  // A greeting is never routed through OS synthesis. Keep its policy on the
+  // queue entry so a slow introductory line cannot change the second line.
+  function welcomeLine(text) {
+    if (!window.XCAudio?.voiceVolume || companion?.offline() || !canTalk() || flightPending || shuttingDown) return;
+    const voice=preferences.voice;
+    if (voice==="recordings") {
+      if (text.startsWith("Welcome back")) return;
+      queueSpeech("@greeting");
+      return;
+    }
+    if (!/^(cloud|gemini):/.test(voice)) {
+      if (!text.startsWith("Welcome back")) showToast("Choose an AI voice in Settings to hear startup greetings.");
+      return;
+    }
+    speechQueue.push({text,voice});
+    nextSpeech();
+  }
+  async function playWelcome(line,generation) {
+    if (line.voice.startsWith("gemini:") && startupConnection) await startupConnection;
+    if (generation!==speechGeneration || companion?.offline() || !window.XCAudio?.voiceVolume || preferences.voice!==line.voice) return;
+    const [kind,id]=line.voice.split(":");
+    if (kind==="gemini" && !ai.hasSpeech) throw Error("Gemini speech is unavailable. Check your AI connection.");
+    const ok=await window.xcNeuralSpeech.play(line.text,kind==="cloud"?line.voice:id,Number(preferences.rate)||1,kind==="cloud"?voiceId(id):"");
+    if (!ok) throw Error("Check your AI voice and audio output in Settings.");
+  }
   function nextSpeech() {
     if (speaking) return;
     if (!speechQueue.length || detecting || !canTalk()) { refreshMode(); return; }
-    const text = speechQueue.shift();
+    const queued = speechQueue.shift();
+    const text = typeof queued==="string" ? queued : queued.text;
     const generation = speechGeneration;
     window.XCAudio?.event("speak");
     speaking = replyStarted = true;
@@ -564,27 +601,45 @@
       spokenPhrase = "";
       nextSpeech();
     };
+    if (typeof queued!=="string") {
+      playWelcome(queued,generation).catch(error=>{
+        if(generation===speechGeneration)showToast(error.name==="TimeoutError"?"AI greeting timed out.":error.message);
+      }).finally(done);
+      return;
+    }
     if (preferences.voice === "recordings" || (preferences.voice === "device:default" && recordings.has(text))) {
       if (!recordings.play(text, done)) done();
       return;
     }
     const cloud = preferences.voice.startsWith("cloud:") && preferences.voice.slice(6);
     const voice = /^gemini:(Charon|Kore)$/.exec(preferences.voice)?.[1];
-    const fallback = () => {
+    const fallback = (error) => {
       if (generation !== speechGeneration) return;
-      if (!privateSpeech && (cloud || voice && ai.ready) && Date.now() - lastVoiceWarning > 60000) {
-        lastVoiceWarning = Date.now();
-        showToast((ai.speechProviders[cloud]?.title || "Gemini") + " speech unavailable. Using your device voice.");
+      if (cloud === "elevenlabs" && !privateSpeech && !companion?.offline()) {
+        const reason = error?.name === "TimeoutError" ? "ElevenLabs timed out." :
+          error?.name === "EncodingError" ? "ElevenLabs returned unreadable audio." :
+          error?.message || "ElevenLabs playback unavailable. Check audio output and volume.";
+        if (voiceService() === cloud) $("#speech-status").textContent = reason;
+        if (Date.now()-lastVoiceWarning >= 60000) { lastVoiceWarning=Date.now(); showToast(reason); }
+        speakWithDevice(text,done);
+        return;
       }
+      if (recordings.has(text) && recordings.play(text,done))return;
       speakWithDevice(text, done);
     };
-    if (!privateSpeech && (cloud || voice && ai.hasSpeech)) {
+    if (!privateSpeech && !companion?.offline() && (cloud || voice && ai.hasSpeech)) {
       window.xcNeuralSpeech.play(text, cloud ? preferences.voice : voice, Number(preferences.rate) || .96, voiceId(cloud))
         .then(played => played ? done() : fallback(), fallback);
     } else fallback();
   }
 
+  const sharingFile=()=>!!document.querySelector('#xc-nearby[open]');
+  window.addEventListener('xc-near-toggle',()=>{
+    if(sharingFile()){turns.interrupt();clearTimeout(resumeTimer);voiceInput.cancel();}
+    else scheduleListening(0);
+  });
   function mayListen() {
+    if(sharingFile())return false;
     return started && handsFree && !protectedReply() && canTalk() && (!inTray || trayVoice) && !recordingSample && !notes?.active && !flightPending && !flying && !shuttingDown;
   }
 
@@ -596,6 +651,11 @@
     }, delay);
   }
 
+  function voiceUnavailable(){
+    if(Date.now()-lastVoiceWarning<60000)return;
+    lastVoiceWarning=Date.now();
+    showToast("No working speech output. Check installed voices and audio settings.");
+  }
   function speakWithDevice(text, done) {
     deviceOutput = true;
     const generation = speechGeneration;
@@ -604,26 +664,20 @@
       window.xcAndroid.speak(text, Number(preferences.rate) || 0.96, window.XCAudio.voiceVolume);
       return;
     }
-    const nativeVoice = () => {
-      if (generation !== speechGeneration) return;
-      if (!window.xcDesktop?.speak) { done(); return; }
-      window.xcDesktop.speak(text, Number(preferences.rate) || 0.96, window.XCAudio.voiceVolume).then(ok => {
-        if (!ok && generation === speechGeneration) showToast("Voice playback failed. Your answer is in Chat.");
-        done();
-      }, done);
-    };
-    if (window.xcDesktop?.speak && (!getAvailableVoices().length ||
-        (preferences.voice === "device:default" && !getAvailableVoices().some(v=>v.localService)))) {
-      nativeVoice();
-      return;
-    }
-    if (!("speechSynthesis" in window)) { done(); return; }
-    const utterance = new SpeechSynthesisUtterance(text);
+    const unavailable = () => {if(generation===speechGeneration){voiceUnavailable();done();}};
     const voices = getAvailableVoices();
     const selected = voices.find(v => v.voiceURI === preferences.voice) || voices
       .filter(v => v.lang?.toLowerCase().startsWith((navigator.language || "en").slice(0, 2).toLowerCase()))
       .sort((a, b) => voiceScore(b) - voiceScore(a))[0];
-    if (selected) utterance.voice = selected;
+    if (!window.speechSynthesis){unavailable();return;}
+    if (!voices.length) {
+      if (performance.now()<6000) {
+        setTimeout(()=>{if(generation===speechGeneration)speakWithDevice(text,done);},200);return;
+      }
+      unavailable();return;
+    }
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.voice = selected || voices.sort((a,b)=>voiceScore(b)-voiceScore(a))[0];
     utterance.rate = Number(preferences.rate) || 0.96;
     utterance.pitch = 1;
     utterance.volume = window.XCAudio.voiceVolume;
@@ -634,15 +688,15 @@
       const cut = text.lastIndexOf(" ",Math.max(0,event.charIndex-20))+1;
       const end = text.lastIndexOf(" ",cut+67);
       spokenPhrase = (cut ? "…" : "") + text.slice(cut,text.length-cut>68 && end>event.charIndex ? end : text.length);
-      if (!detecting) els.orbCaption.textContent = spokenPhrase;
+      if (!detecting) els.orbCaption.textContent = "XC voice";
     };
     let began = false, ended = false;
     const timer = window.setTimeout(() => {
       if (ended || began || generation !== speechGeneration) return;
       ended = true;
       window.speechSynthesis.cancel();
-      nativeVoice();
-    }, window.xcDesktop ? 380 : 1300);
+      unavailable();
+    }, 3000);
     utterance.onstart = () => { began = true; clearTimeout(timer); };
     utterance.onend = () => {
       if (ended) return;
@@ -655,7 +709,7 @@
       ended = true;
       clearTimeout(timer);
       if (began) done();
-      else nativeVoice();
+      else unavailable();
     };
     try { window.speechSynthesis.speak(utterance); } catch { utterance.onerror(); }
   }
@@ -691,12 +745,14 @@
     if (["end", "error"].includes(event.detail?.type)) {
       const done = window.__xcNativeSpeechDone;
       window.__xcNativeSpeechDone = null;
+      if(done&&event.detail.type==="error")voiceUnavailable();
       done?.();
     }
   });
 
   function showAnswer(text) {
-    lastCaption = text;
+    window.XCVision?.reply?.(text);
+    lastCaption = preferences.voice === "recordings" || !window.XCAudio?.voiceVolume ? text : "";
     if (preferences.voice === "recordings" && !detecting) els.orbCaption.textContent = text;
   }
 
@@ -754,9 +810,17 @@
   const isFlightCommand = text => /^(?:(?:hey )?x[ .-]*c[, ]+)?(?:open|play|launch|start) (?:the )?(?:xc )?(?:flight(?: game| simulator)?|blue meridian)[.!?]*$/i.test(text.trim());
 
   const turns = window.createXCTurns({
+    offline:()=>companion?.offline(),
+    localChat:(text,signal)=>companion.ask(text,signal),
+    transient(role,content){
+      els.messages.append(renderMessage({role,content,at:timestamp()}));
+      els.messages.scrollTop=els.messages.scrollHeight;
+      if(role==='assistant')showAnswer(content);
+    },
     stopSpeech, removeTyping: removeTypingIndicator, typing: addTypingIndicator,
     busy(value) { isThinking = value; if (!value) heardText = ""; refreshMode(); },
     fastVoice: () => preferences.voice !== "recordings" && !/^(gemini|cloud):/.test(preferences.voice),
+    transcript(text) { window.XCVision?.heard?.(text); },
     heard(text) { heardText = "“" + text + "”"; refreshMode(); },
     connecting: () => startupConnection,
     history: () => messages.slice(), add: pushMessage, name: humanName,
@@ -776,10 +840,10 @@
         return "Opening flight.";
       }
       return panels.run(text);
-    }, say: queueSpeech, privateReply(text){privateSpeech=true;queueSpeech(text);}, render: renderDelta,
-    device: text => inTray ? null : (!device.pending && window.XCVision?.plan(text)) || ((!device.pending && (isFlightCommand(text) || window.XCCommands.parse(text))) ? null : device.plan(text)),
+    }, say: queueSpeech, privateReply(text){showAnswer(text);privateSpeech=true;queueSpeech(text);}, render: renderDelta,
+    device: text => inTray ? null : extras?.plan(text)||(!device.pending && (companion?.plan(text)||window.XCVision?.plan(text))) || ((!device.pending && (isFlightCommand(text) || window.XCCommands.parse(text))) ? null : device.plan(text)),
     commit() { saveMessages(); renderActivity(); }, connected: () => setServiceState(),
-    error(message) { lastCaption = message; if (ai.unavailable) setServiceState(); refreshMode(); showToast(message); }
+    error(message) { lastCaption = message; window.XCVision?.reply?.(message); setServiceState(); refreshMode(); showToast(message); }
   });
 
   function sendMessage(text) {
@@ -795,6 +859,9 @@
   function updateMicControl() {
     const enabled = handsFree && !micError;
     els.micButton.classList.toggle("listening", isListening);
+    window.XCVision?.micState?.({enabled, listening:isListening, detecting, noSignal,
+      error:micError, starting:voiceState==="starting", stopping:protectedReply(),
+      busy:isThinking, recording:recordingSample});
     els.micButton.setAttribute("aria-pressed", String(!!enabled));
     els.micButton.classList.toggle("stop-reply",protectedReply());
     els.micButton.title = protectedReply() ? "Stop reply" : enabled ? "Pause automatic listening" : "Enable automatic listening";
@@ -808,6 +875,11 @@
       "MIC ON";
   }
 
+  function handleMic() {
+    if (protectedReply()) { turns.interrupt(); scheduleListening(0); return; }
+    toggleAutomaticListening();
+  }
+
   function toggleAutomaticListening() {
     device.cancel();
     handsFree = micError ? true : !handsFree;
@@ -815,16 +887,21 @@
     preferences.autoListen = handsFree;
     persist(PREFS_KEY, preferences);
     clearTimeout(resumeTimer);
+    noSignal = false;
     if (!handsFree) voiceInput.cancel();
-    else scheduleListening(0);
+    else if (mayListen() && !voiceInput.active) void voiceInput.start();
     refreshMode();
   }
 
   function createVoiceInput() {
     return window.createXCVoiceInput({
       inputLabel: () => preferences.inputLabel || "",
+      onIsolation(active){
+        $("#isolation-info").textContent=active?"Device voice isolation active · Background noise reduced":"Noise reduction active · Device voice isolation unconfirmed";
+      },
       onLevel(level) {
         micLevel = level;
+        window.XCVision?.level?.(level);
         const gap = 100 - Math.min(8,Math.ceil(level*10))*12.5 + "%";
         if (els.micHint.style.getPropertyValue("--input-gap") !== gap)
           els.micHint.style.setProperty("--input-gap",gap);
@@ -845,6 +922,7 @@
       },
       onStart() {
         markActivity();
+        window.XCVision?.heard?.("");
         detecting = true;
         lastCaption = "";
         turns.interrupt();
@@ -857,8 +935,9 @@
         retryDelay = 140;
         void turns.send("", audio);
       },
-      onPartial(text) { els.orbCaption.textContent = text; },
+      onPartial(text) { els.orbCaption.textContent = text; window.XCVision?.heard?.(text); },
       onResult(text) {
+        window.XCVision?.heard?.(text);
         receivedAtBoot = true;
         retryDelay = 140;
         detecting = false;
@@ -869,7 +948,7 @@
         detecting = false;
         if (retryable) retryDelay = Math.min(5000, Math.max(400, retryDelay * 2));
         else { micError = message; clearTimeout(resumeTimer); }
-        if (message) showToast(message);
+        if (message) { showToast(message); window.XCVision?.reply?.(message); }
         refreshMode();
       }
     });
@@ -975,16 +1054,14 @@
     if (!receivedAtBoot) markActivity();
     const now = new Date();
     const greeting = greetingForHour(now.getHours());
-    const greetingText = `${online() ? "Systems" : "Local systems"} are online, ${humanName()}. ${greeting}. It’s ${formatTime(now)}.`;
+    const greetingText = `${online() && ai.verified ? "Systems" : "Local systems"} are online, ${humanName()}. ${greeting}. It’s ${formatTime(now)}.`;
     els.welcomeTitle.innerHTML = `${greeting}, ${escapeMarkup(humanName())}<span class="title-dot">.</span>`;
     scheduleListening(0);
     // A question during ignition takes precedence over the spoken welcome.
-    if (receivedAtBoot || detecting || isThinking || speaking || flying || shuttingDown || inTray) return;
+    if (receivedAtBoot || detecting || isThinking || flying || shuttingDown || inTray) return;
     pushMessage("assistant", greetingText, true);
     if (!document.hidden && view === "assistant" && !detecting && !isThinking) {
-      const useClip = preferences.voice === "recordings" ||
-        (preferences.voice === "device:default" && recordings.has("@greeting"));
-      speak(useClip ? "@greeting" : greetingText);
+      welcomeLine(greetingText);
     }
   }
 
@@ -1071,10 +1148,7 @@
     window.addEventListener("xc-back", dismissPanel);
     $$('[data-prompt]').forEach((button) => button.addEventListener("click", () => { els.messageInput.value = button.dataset.prompt; void sendMessage(button.dataset.prompt); }));
     els.composer.addEventListener("submit", (event) => { event.preventDefault(); void sendMessage(els.messageInput.value); });
-    els.micButton.addEventListener("click", () => {
-      if (protectedReply()) { turns.interrupt(); scheduleListening(0); }
-      else toggleAutomaticListening();
-    });
+    els.micButton.addEventListener("click", handleMic);
     const memoryChoice = $("#memory-choice");
     memoryChoice.value = preferences.memory === false ? "off" : "on";
     memoryChoice.addEventListener("change", () => {
@@ -1197,6 +1271,7 @@
       preferences.rate = Number(els.voiceRate.value) || .96;
       persist(PREFS_KEY, preferences);
       applyNameToChrome();
+      updateVoiceSettings();
       els.settingsSaved.textContent = "Preferences saved";
       window.setTimeout(() => { els.settingsSaved.textContent = ""; }, 2600);
       showToast("Preferences saved.");
@@ -1227,7 +1302,7 @@
       if (preferences.voice !== "recordings") queueSpeech("Hello, " + humanName() + ". How can I help?");
     });
     document.addEventListener("keydown", (event) => {
-      if (window.XCVision?.active || !started || event.defaultPrevented || event.isComposing) return;
+      if (sharingFile() || window.XCVision?.active || !started || event.defaultPrevented || event.isComposing) return;
       if ((notes.active || flying) && event.key !== "Escape") return;
       const command = event.ctrlKey || event.metaKey;
       if (command && event.key === "1") { event.preventDefault(); openView("assistant"); }
@@ -1320,8 +1395,19 @@
     } catch {field.parentElement.hidden=true;}
   }
   function initialize() {
+    companion=window.XCCompanion.init({load,persist,notify:showToast,
+      context:()=>flying?'Flight':window.XCVision?.active?'Vision':sharingFile()?'Nearby':document.body.dataset.screen||view,
+      deviceEnabled:()=>preferences.device!==false,
+      privateSay(text){if(!inTray&&!flying&&!detecting&&!speaking&&!isThinking&&!recordingSample){
+        privateSpeech=true;queueSpeech(text);
+      }}});
+    extras=window.XCIntegrations.init({notify:showToast,enabled:()=>preferences.device!==false,
+      reset:()=>{turns.interrupt();device?.cancel();},offline:()=>companion.offline()});
+    $('#x-local').addEventListener('change',()=>{turns.interrupt();lastCaption='';renderMessages();refreshMode();});
     window.XCVision?.init({ask:sendMessage,say:text=>{privateSpeech=true;queueSpeech(text);},
-      mic:()=>els.micButton.click(),stopReply:()=>turns.interrupt()});
+      record:()=>companion.record('vision'),
+      mic:handleMic, resumeMic:()=>{updateMicControl();scheduleListening(0);},
+      stopReply:()=>turns.interrupt()});
     void configureSignIn();
     document.body.classList.toggle("in-tray",inTray);
     const soundChoice = $("#reactor-sound");
@@ -1408,7 +1494,6 @@
     voiceInput = createVoiceInput();
     if (preferences.voice === "device:default") {
       if (window.xcAndroid) window.xcAndroid.prepareSpeech?.();
-      else if (!inTray) window.xcDesktop?.prepareSpeech?.();
     }
     updateMicControl();
     populateVoices();
@@ -1424,6 +1509,23 @@
     }, () => voiceInput.spectrum);
     updateClock();
     window.setInterval(updateClock, 15_000);
+    const cards=new Map([
+      [els.voiceChoice.closest(".settings-card"),"voice"],
+      [els.provider.closest(".settings-card"),"connection"],
+      [els.callName.closest(".settings-card"),"personal"],
+      [$("#xc-integrations"),"devices"],
+      [$("#memory-choice").closest(".settings-card"),"privacy"]
+    ]);
+    els.settingsForm.prepend(els.voiceChoice.closest(".settings-card"));
+    const filters=$$(".settings-filter button");
+    for(const button of filters)button.addEventListener("click",()=>{
+      const active=button.dataset.category;
+      for(const item of filters)item.setAttribute("aria-pressed",String(item===button));
+      els.settingsForm.classList.toggle("filtered",active!=="all");
+      for(const card of $$("#settings-form > .settings-card"))
+        card.classList.toggle("filtered-out",active!=="all" && active!==(cards.get(card)||"devices"));
+    });
+    els.settingsForm.addEventListener("invalid",()=>filters[0].click(),true);
     bindEvents();
     applyNameToChrome();
     renderMessages();
@@ -1437,6 +1539,10 @@
     scheduleListening(0);
     const startup = $("#startup-screen");
     if (startup) {
+      window.setTimeout(() => {
+        if (receivedAtBoot || detecting || speaking || isThinking || inTray || document.hidden || flying) return;
+        welcomeLine("Welcome back, " + humanName() + ". System initialization is underway.");
+      }, 900);
       window.setTimeout(() => startup.classList.add("is-leaving"), 9650);
       window.setTimeout(() => { startup.remove(); $(".app-shell")?.removeAttribute("inert"); greetOnOpen(); }, 10000);
     } else { $(".app-shell")?.removeAttribute("inert"); greetOnOpen(); }

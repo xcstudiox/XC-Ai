@@ -101,3 +101,23 @@
   [data-screen="voice"].has-chat .composer {margin:2px 0 0;min-height:46px}
 }
 @media(prefers-reduced-motion:reduce){[data-screen="voice"] .orb-stage {transition:none}}
+
+/* Settings workspace */
+.settings-view .settings-filter{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 1.2rem}
+.settings-filter button{border:1px solid #74cced45;border-radius:999px;padding:.62rem 1rem;color:#c2dfeb;background:#0a1e2bc9;font:inherit;font-weight:600;cursor:pointer;min-height:44px}
+.settings-filter button:hover{border-color:#77d8fa}
+.settings-filter button[aria-pressed=true]{background:#a1edff;color:#032432;border-color:transparent}
+.settings-view :is(button,input,select):focus-visible{outline:3px solid #8feaff;outline-offset:3px}
+#settings-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr));align-items:start;gap:1rem}
+#settings-form.filtered{grid-template-columns:minmax(0,1fr);max-width:54rem;margin-inline:auto}
+#settings-form .filtered-out{display:none!important}
+#settings-form>.settings-card{grid-column:auto;min-width:0;border:1px solid #7bdbff38;border-radius:20px;background:linear-gradient(148deg,#123348c9,#071624eb 55%);box-shadow:inset 0 1px #b4ecff16,0 10px 25px #01091240;padding:clamp(16px,2.1vw,30px)}
+#settings-form .settings-card-heading{align-items:center;padding-bottom:1rem;border-bottom:1px solid #8ceaff24}
+#settings-form .settings-input{background:#041320cc;border:1px solid #78bad452;color:#edfbff;min-height:48px;border-radius:10px}
+#settings-form .field-help{line-height:1.52;color:#b4cedf}
+#settings-form .section-kicker{color:#83e6ff;letter-spacing:.13em}
+#settings-form .settings-actions{grid-column:1/-1;position:sticky;bottom:0;z-index:3;justify-content:flex-end;padding:.75rem;background:#061826f5;border:1px solid #70dfff30;border-radius:15px;margin:0}
+#settings-form #welcome-route{border-left:3px solid #73e2ff;padding:.7rem .9rem;background:#1279ab21;color:#d6f4ff;line-height:1.5;margin:.8rem 0;overflow-wrap:anywhere}
+#settings-form #cloud-voice:not([hidden]){background:#02111c66;padding:1rem;border-radius:14px;border:1px solid #87dbff2e}
+#settings-form #speech-status:not(:empty){color:#bdefff;font-weight:600}
+@media(max-width:600px){.settings-filter button{padding:.45rem .75rem;font-size:1rem}#settings-form .settings-actions{position:static}}

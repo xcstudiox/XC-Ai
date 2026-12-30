@@ -81,7 +81,10 @@ window.XCVisualTools=(()=>{
       const duplicate=b.id&&d.boxes.some(o=>o!==b&&o.label===b.label);
       const text=b.label.slice(0,37)+(duplicate?' · '+b.id:'')+(b.score?'  '+Math.round(b.score*100)+'%':'');
       const len=Math.min(w,c.measureText(text).width+14*unit),l=Math.min(w-len,x),t=Math.max(0,y-24*unit);
-      c.fillStyle='#041422eb';c.fillRect(l,t,len,24*unit);c.fillStyle='white';c.fillText(text,l+7*unit,t+17*unit,len-10*unit);
+      c.fillStyle='#041422eb';c.fillRect(l,t,len,24*unit);c.fillStyle='white';
+      c.save();
+      if(canvas.parentElement?.classList.contains('mirrored')){c.translate(2*l+len,0);c.scale(-1,1);}
+      c.fillText(text,l+7*unit,t+17*unit,len-10*unit);c.restore();
     }
   }
   const root=new URL('vendor/vision/',location.href).href;

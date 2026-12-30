@@ -102,6 +102,7 @@ window.XCProvider = (() => {
   function parseKey(input, provider) {
     const { variable } = services[provider];
     let value = String(input || "").trim().replace(/^export\s+/i, "");
+    if (provider === "elevenlabs") value = value.replace(/^(?:xi-api-key|XI_API_KEY|ELEVEN_LABS_API_KEY)\s*[:=]\s*/i, "");
     const line = value.match(/^([A-Z_]+_API_KEY)\s*=\s*(.*)$/i);
     if (line) {
       const label = line[1].toUpperCase();
@@ -120,6 +121,18 @@ window.XCProvider = (() => {
 
   function serviceError(provider, code, status) {
     const title = services[provider].title;
+    code=Number(code);
+    if (provider === "elevenlabs") {
+      if (status === "quota_exceeded" || status === "payment_required") return "ElevenLabs has insufficient credits. Check your subscription and key limits.";
+      if (status === "missing_permissions") return "Enable Text to Speech access for this ElevenLabs key.";
+      if (status === "detected_unusual_activity") return "ElevenLabs restricted this account. Check your account with ElevenLabs.";
+      if (status === "too_many_concurrent_requests") return "ElevenLabs is busy. Wait for other voice requests to finish.";
+      if (status === "voice_not_found" || status === "voice_not_allowed" || (code === 404 && status !== "model_not_found"))
+        return "ElevenLabs cannot use this voice. Choose an accessible Voice ID or clear it for the default.";
+      if (code === 422) return "ElevenLabs rejected the voice settings. Check the Voice ID and text.";
+    }
+    if (code === 503 || status === "UNAVAILABLE") return title+" is temporarily unavailable (503). Ask again shortly.";
+    if (code >= 500 && code <= 599) return title+" service error ("+code+"). Retry shortly.";
     if (code === 402) return title + " needs available API credits.";
     if (code === 429 || status === "RESOURCE_EXHAUSTED" || status === "insufficient_quota")
       return title + " reached a quota or rate limit. Check usage and billing.";
@@ -154,7 +167,7 @@ window.XCProvider = (() => {
     }
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
-      const reason = data.error?.details?.find(detail => detail.reason)?.reason;
+      const reason = data?.detail?.status || data?.error?.details?.find?.(detail => detail.reason)?.reason;
       throw new Error(serviceError(provider, response.status, reason || data.error?.status || data.error?.code || data.error?.type));
     }
     return response;
@@ -251,6 +264,7 @@ window.XCProvider = (() => {
         const result=await verify(provider,key,test);
         if (!i) models=result;
       } catch(error) {
+        if (id===pending && connection?.provider===provider && connection.key===key) connection.unavailable=true;
         if (candidates.length===1) throw error;
         throw new Error("Key "+(i+1)+" of "+candidates.length+" failed. No keys changed. "+error.message);
       }
@@ -258,7 +272,7 @@ window.XCProvider = (() => {
     }
     if (additions.length || chosen!==record.selected) await writeKeys(provider,{slots,selected:chosen});
     if (id!==pending) return;
-    connection={key:candidates[0],provider,...models};
+    connection={key:candidates[0],provider,...models,verified:test};
     if (provider==="grok") voiceKeys.set(provider,connection.key);
     return models;
   }
@@ -411,7 +425,11 @@ window.XCProvider = (() => {
   // keeps a late reply from changing the status after a provider switch.
   async function chatStream(client,...args) {
     try {
-      await streamReply(client,...args);
+      let received=false;
+      const receive=args.pop();
+      await streamReply(client,...args,delta=>{if(delta.trim())received=true;receive(delta);});
+      if(!received)throw new Error("No answer received. Try again.");
+      client.verified=true;
       client.unavailable=false;
     } catch(error) {
       if(error.name!=="AbortError") client.unavailable=true;
@@ -554,7 +572,7 @@ window.XCProvider = (() => {
     if (provider === "grok" && connection?.provider === "grok" && key !== connection.key)
       throw new Error("Change the active Grok key under AI connection first.");
     if (input) {
-      const {slots,selected}=await readKeys(provider);
+      const {slots,selected}=provider === "elevenlabs" ? {slots:[],selected:1} : await readKeys(provider);
       // Grok speech and chat share the selected key. Never replace a bank of
       // chat keys from the voice form, even while another chat service is active.
       if (provider==="grok" && slots.some(Boolean)) {
@@ -568,6 +586,7 @@ window.XCProvider = (() => {
     return buffer;
   }
   return { visionFrame, providers, speechProviders, voiceStream, testVoice, connect, keyInfo, forget, chat, speech, persistent, get ready() { return !!connection; },
+    get verified() { return !!connection?.verified && !connection.unavailable; },
     get unavailable() { return !!connection?.unavailable; },
     get provider() { return connection?.provider; }, get title() { return providers[connection?.provider]?.title; },
     get model() { return connection?.chat; }, get hasSpeech() { return !!connection?.tts; } };

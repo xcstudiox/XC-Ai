@@ -143,7 +143,7 @@ async function segment(pt){
   return mask;
 }
 self.onmessage=async({data:q})=>{
-  const {bitmap,id}=q;
+  const {bitmap,id}=q,begin=performance.now();
   try{
     if(q.clear){nextID=1;patch=null;lastObjects=[];lastScan=-1e5;return;}
     if(!canvas||canvas.width!==bitmap.width||canvas.height!==bitmap.height){
@@ -174,6 +174,7 @@ self.onmessage=async({data:q})=>{
     if(q.hands){
       const result=(await model('hands')).detectForVideo(canvas,clock);
       out.hands=result.landmarks;
+      out.handScores=result.handedness?.map(classes=>classes[0]?.score||0)||[];
       if(q.target==='hand')out.boxes=out.hands.map(h=>bounds(h,'hand'));
     }
     if(q.face){
@@ -211,6 +212,7 @@ self.onmessage=async({data:q})=>{
         out.boxes=[{...box,color:colorOf(box)}];track(box,q.token);
       }
     }
+    out.inferenceMs=performance.now()-begin;
     postMessage(out);
   }catch(error){postMessage({id,error:String(error.message||error).slice(0,220)});}
   finally{bitmap?.close();frame=null;}
